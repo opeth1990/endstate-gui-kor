@@ -36,7 +36,7 @@ test('resource validation rejects incomplete engine catalogs', async (t) => {
   assert.throws(() => validateEngineResources(root), /at least 300/);
 });
 
-test('resource staging copies only schema and the complete module catalog', async (t) => {
+test('resource staging copies the shipped catalog and excludes captured payloads', async (t) => {
   const source = await mkdtemp(join(tmpdir(), 'endstate-engine-source-'));
   const destination = await mkdtemp(join(tmpdir(), 'endstate-engine-stage-'));
   t.after(() => Promise.all([
@@ -44,12 +44,18 @@ test('resource staging copies only schema and the complete module catalog', asyn
     rm(destination, { recursive: true, force: true }),
   ]));
   await makeCatalog(source, 300, { payload: true });
+  await mkdir(join(source, 'bundles'));
+  await writeFile(join(source, 'bundles', 'essentials.jsonc'), '{}\n');
+  await mkdir(join(source, 'catalog'));
+  await writeFile(join(source, 'catalog', 'providers.jsonc'), '{}\n');
 
   const result = await stageEngineResources({ sourceRoot: source, destinationRoot: destination });
 
   assert.equal(result.moduleCount, 300);
   assert.equal((await readFile(join(destination, 'SCHEMA_VERSION'), 'utf8')).trim(), '1');
-  assert.rejects(readFile(join(destination, 'payload', 'apps', 'user-data', 'secret.txt')), /ENOENT/);
+  assert.equal(await readFile(join(destination, 'bundles', 'essentials.jsonc'), 'utf8'), '{}\n');
+  assert.equal(await readFile(join(destination, 'catalog', 'providers.jsonc'), 'utf8'), '{}\n');
+  await assert.rejects(readFile(join(destination, 'payload', 'apps', 'user-data', 'secret.txt')), /ENOENT/);
   assert.equal(validateEngineResources(destination).moduleCount, 300);
 });
 
@@ -61,8 +67,19 @@ test('installer inventory rejects a two-executable package', () => {
   assert.match(result.errors.join('\n'), /expected exactly 300/);
 });
 
+test('resource staging refuses an engine without its catalog', async (t) => {
+  const source = await mkdtemp(join(tmpdir(), 'endstate-engine-source-'));
+  const destination = await mkdtemp(join(tmpdir(), 'endstate-engine-stage-'));
+  t.after(() => Promise.all([
+    rm(source, { recursive: true, force: true }),
+    rm(destination, { recursive: true, force: true }),
+  ]));
+  await makeCatalog(source, 300);
+  await assert.rejects(stageEngineResources({ sourceRoot: source, destinationRoot: destination }), /missing catalog directory/);
+});
+
 test('installer inventory accepts sidecar, schema, and a sane module catalog', () => {
-  const inventory = ['endstate-gui.exe', 'endstate.exe', 'engine/SCHEMA_VERSION'];
+  const inventory = ['endstate-gui.exe', 'endstate.exe', 'engine/SCHEMA_VERSION', 'engine/catalog/native-packages.json'];
   for (let index = 0; index < 300; index += 1) {
     inventory.push(`engine/modules/apps/app-${index}/module.jsonc`);
   }
@@ -86,8 +103,20 @@ test('installer inventory rejects catalog-shaped files outside runtime engine pa
   assert.match(result.errors.join('\n'), /engine\/modules/);
 });
 
-test('installer inventory requires the exact staged module count', () => {
+test('installer inventory rejects a package without the engine catalog', () => {
   const inventory = ['endstate.exe', 'engine/SCHEMA_VERSION'];
+  for (let index = 0; index < 300; index += 1) {
+    inventory.push(`engine/modules/apps/app-${index}/module.jsonc`);
+  }
+
+  const result = auditInventory(inventory, 300);
+
+  assert.equal(result.valid, false);
+  assert.match(result.errors.join('\n'), /engine\/catalog/);
+});
+
+test('installer inventory requires the exact staged module count', () => {
+  const inventory = ['endstate.exe', 'engine/SCHEMA_VERSION', 'engine/catalog/native-packages.json'];
   for (let index = 0; index < 300; index += 1) {
     inventory.push(`engine/modules/apps/app-${index}/module.jsonc`);
   }

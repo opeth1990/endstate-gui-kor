@@ -9,6 +9,8 @@ import {
   EndstateApplyData,
   EndstateCaptureData,
   EndstateRevertData,
+  EndstateRollbackData,
+  type DestinationChoices,
   type RestoreResult,
   type RestoreModuleRef,
   type ApplyRestoreOptions,
@@ -19,7 +21,7 @@ import { loadDraft, clearDraft } from './lib/draft-store';
 import { resolveDraftContent } from './lib/draft-content-resolver';
 import { isConfigOnlyApp } from './lib/app-event-kind';
 import { discoverProfiles, describeSkippedProfiles, describeUnreadableProfilesFolder, validateProfile, DiscoveredProfile } from './file-discovery';
-import { findImportedProfile } from './lib/profile-import';
+import { findImportedProfile, profilePathKey } from './lib/profile-import';
 import { createNativeProfileDropHandler, createProfileImportCoordinator } from './lib/native-profile-drop';
 import { createOpenedFilesHandler, OPENED_FILES_EVENT } from './lib/opened-profile-files';
 import { backendErrorMessage, friendlyImportError, unsupportedProfileFilesMessage } from './lib/import-errors';
@@ -27,9 +29,11 @@ import { importProfileFromFile, importProfileFromPath } from './lib/dropped-prof
 import { StreamEvent } from './streaming-runner';
 import { runEngineStreaming } from './lib/engine';
 import { LogBuffer } from './log-buffer';
-import { StreamingLineBuffer, reconcileLiveActivity, itemEventToAppEvent, getPhaseAwareStatusForEvent, buildOnlyFlagValue, formatRestoreCounts, type AppEvent, type UiPhase } from './lib/apply-utils';
+import { StreamingLineBuffer, reconcileLiveActivity, itemEventToAppEvent, getPhaseAwareStatusForEvent, buildOnlyFlagValue, formatRestoreCounts, isUnknownApplyOutcome, type AppEvent, type UiPhase } from './lib/apply-utils';
 import { restoreEventToAppEvent, artifactEventToAppEvent, countRestoreOutcomes, type RestoreRowContext } from './lib/restore-activity';
-import { engineSupportsApplyOnly, engineSupportsApplyRestoreTarget } from './lib/apply-capabilities';
+import { engineSupportsApplyOnly, engineSupportsApplyRestoreTarget, engineSupportsCommandFlag } from './lib/apply-capabilities';
+import { savedDestinationChoices, supportsDestinationChoices } from './lib/destination-choices';
+import { joinLocalPath, withLocalFileName } from './lib/local-path';
 import {
   isConfigMigrationEvent,
   isConfigResolutionEvent,
@@ -487,7 +491,7 @@ function AppContent() {
   
   // Overview action state - tracks which action is running and its status
   type OverviewActionType = 'capture' | 'setup' | 'check' | null;
-  type OverviewActionStatus = 'idle' | 'running' | 'success' | 'error';
+  type OverviewActionStatus = 'idle' | 'running' | 'success' | 'partial' | 'error';
   
   // Per-app event for detailed tracking - uses AppEvent from apply-utils
   
@@ -1096,14 +1100,14 @@ function AppContent() {
           
           // Generate new filename with collision avoidance
           newFilename = `${sanitized}${extension}`;
-          destPath = `${profilesDir}\\${newFilename}`;
+          destPath = joinLocalPath(profilesDir, newFilename);
           
           // Check for collision and add suffix if needed
           let suffix = 1;
           while (true) {
             if (!(await profilePathTaken(destPath))) break;
             newFilename = `${sanitized}_${suffix}${extension}`;
-            destPath = `${profilesDir}\\${newFilename}`;
+            destPath = joinLocalPath(profilesDir, newFilename);
             suffix++;
             if (suffix > 100) break; // Safety limit
           }
@@ -1111,7 +1115,7 @@ function AppContent() {
           // No name provided, use timestamp-based name
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
           newFilename = `setup_${timestamp}${extension}`;
-          destPath = `${profilesDir}\\${newFilename}`;
+          destPath = joinLocalPath(profilesDir, newFilename);
         }
         
         // INV-SAVE-MANIFEST: Write manifest JSONC to .jsonc file
@@ -1300,9 +1304,7 @@ function AppContent() {
       const { getMetaPath } = await import('./file-discovery');
       
       // Get directory and construct new path
-      const pathParts = renameFilePath.split(/[\\]/);
-      const directory = pathParts.slice(0, -1).join('\\');
-      const newPath = `${directory}\\${newFilename}`;
+      const newPath = withLocalFileName(renameFilePath, newFilename);
       
       // Check if target file already exists
       const exists = await invoke<boolean>('check_file_exists', { path: newPath });
@@ -1747,10 +1749,19 @@ function AppContent() {
 
       let verifyResult: EndstateEnvelope<EndstateVerifyData> | null = null;
       if (selectedProfile && profiles.length > 0) {
+        const verificationArgs = ['--profile', selectedProfile];
+        if (supportsDestinationChoices(capResult.envelope.data, 'verify')) {
+          // An unreadable choices file must not stop the app starting; the setup preview reports it for that profile.
+          // The choices file is keyed by the profile path, which the setup preview hashes; selectedProfile is the profile's name.
+          const selectedPath = profiles.find(profile => profile.name === selectedProfile)?.path;
+          const choices = selectedPath ? await savedDestinationChoices(selectedPath).catch(() => null) : null;
+          if (choices?.path) verificationArgs.push('--choices', choices.path);
+          else if (selectedPath && !choices) showToast('The check ran without saved setup choices, so skipped apps show as missing. Open the setup to see the error.', 'warning', { id: 'destination-choices-unreadable' });
+        }
         const result = await runEndstateOnce<EndstateEnvelope<EndstateVerifyData>>(
           settings,
           'verify',
-          ['--profile', selectedProfile]
+          verificationArgs
         );
         if (result.success) {
           verifyResult = result.envelope;
@@ -1901,7 +1912,7 @@ function AppContent() {
   }, [settings.engineMode]);
 
   // Overview-specific handlers that execute in-place without navigation or modals
-  const handleCaptureFromOverview = async () => {
+  const handleCaptureFromOverview = async (portable = false) => {
     setIsRunning(true);
     setRunLogs('');
     setLogTruncated(false);
@@ -1920,7 +1931,7 @@ function AppContent() {
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
     const filename = `capture_${timestamp}${DEFAULT_BUNDLE_EXTENSION}`;
-    const outputPath = `${tempDir}\\${filename}`;
+    const outputPath = joinLocalPath(tempDir, filename);
 
     // Get profiles directory for run artifacts (separate from cache)
     const profilesDir = await loadProfilesDirectory();
@@ -1937,7 +1948,7 @@ function AppContent() {
     const captureResult = await runEngineStreaming(
       settings,
       'capture',
-      ['--WithConfig', '--out', outputPath],
+      [portable ? '--portable' : '--WithConfig', '--out', outputPath],
       (event: StreamEvent) => {
         // Collect raw output for Technical Details only
         if (event.type === 'stdout' || event.type === 'stderr') {
@@ -1969,11 +1980,12 @@ function AppContent() {
     logBufferRef.current?.flush();
     setIsRunning(false);
 
-    const isSuccess = captureResult.envelope?.success ?? (captureResult.exitCode === 0);
+    const isSuccess = captureResult.envelope?.success === true;
     
     if (!isSuccess) {
       const errorCode = captureResult.envelope?.error?.code;
-      const errorMessage = captureResult.envelope?.error?.message || 'Capture failed';
+      const errorMessage = captureResult.envelope?.error?.message
+        || (captureResult.envelope ? 'Capture failed' : 'Capture result unavailable');
       const errorHint = captureResult.envelope?.error?.hint;
       
       // INV-CAPTURE-3: Surface ENGINE_CLI_NOT_FOUND with actionable hint
@@ -2076,6 +2088,25 @@ function AppContent() {
     // Get app list from canonical source (appsIncluded)
     const appsList = appsIncluded.map(a => a.id);
     
+    // Enrich appsIncluded with display names from streaming events.
+    // The envelope often omits `name` but the NDJSON item events carry it.
+    const streamingNameMap = new Map<string, string>();
+    for (const ev of overviewCaptureEvents) {
+      if (ev.name && ev.app) streamingNameMap.set(ev.app, ev.name);
+    }
+    const enrichedAppsIncluded = appsIncluded.map(a => ({
+      ...a,
+      name: a.name || streamingNameMap.get(a.id),
+    }));
+
+    // App rows omit preference values. A transfer requires the original bundle.
+    if (portable) {
+      if (envelopeData?.outputFormat !== 'zip' || !envelopeData.outputPath) {
+        throw new Error('The transfer file is missing. Scan again to create it.');
+      }
+      return { count: capturedCount, draftText: '', apps: appsList, appsIncluded: enrichedAppsIncluded, envelopeData };
+    }
+
     // Read manifest content from temp file
     // The engine may write to a different path than --out (e.g. ZIP format in Profiles dir),
     // so we try multiple sources: --out path, envelope outputPath, then construct from envelope data.
@@ -2131,17 +2162,6 @@ function AppContent() {
       }
     }
     
-    // Enrich appsIncluded with display names from streaming events.
-    // The envelope often omits `name` but the NDJSON item events carry it.
-    const streamingNameMap = new Map<string, string>();
-    for (const ev of overviewCaptureEvents) {
-      if (ev.name && ev.app) streamingNameMap.set(ev.app, ev.name);
-    }
-    const enrichedAppsIncluded = appsIncluded.map(a => ({
-      ...a,
-      name: a.name || streamingNameMap.get(a.id),
-    }));
-
     // Return structured result with draft text and canonical app list for modal
     // INVARIANT: count, apps, and appsIncluded ALL derive from envelope.data.appsIncluded
     return { count: capturedCount, draftText, apps: appsList, appsIncluded: enrichedAppsIncluded, envelopeData };
@@ -2150,12 +2170,16 @@ function AppContent() {
   const handlePreviewFromOverview = async (
     profile: DiscoveredProfile,
     restoreIntent: RestoreIntent = 'apps-only',
+    destinationChoices?: DestinationChoices,
   ) => {
     if (profile.availability === 'online-only') {
       throw new Error('Make this setup available locally in your sync app first.');
     }
     const profileName = profile.name;
     const profilePath = profile.path;
+    const savedChoices = supportsDestinationChoices(state.capabilities?.data, 'apply')
+      ? await savedDestinationChoices(profilePath, destinationChoices)
+      : undefined;
     const authoredProfileAppIds = await readAuthoredProfileAppIds(profilePath);
 
     setIsRunning(true);
@@ -2182,6 +2206,7 @@ function AppContent() {
     let previewPhase: EnginePhase = 'plan';
 
     const previewArgs = ['--profile', profilePath, '--dry-run'];
+    if (savedChoices?.path) previewArgs.push('--choices', savedChoices.path);
     if (restoreIntent === 'apps-and-settings') {
       previewArgs.push('--enable-restore');
     }
@@ -2233,7 +2258,7 @@ function AppContent() {
     // Envelope counts are source of truth; fall back to actions array.
     // No streaming counter fallback — those are unreliable (inflated by plan/verify phases).
     const envelopeData = applyResult.envelope?.data;
-    const previewSuccess = applyResult.envelope?.success ?? (applyResult.exitCode === 0);
+    const previewSuccess = applyResult.envelope?.success === true;
     const previewError = applyResult.envelope?.error;
     const hasConfigTerminalData = (envelopeData?.configResolutions?.length ?? 0) > 0;
     const previewActions = envelopeData?.actions ?? [];
@@ -2272,7 +2297,7 @@ function AppContent() {
         timestamp: new Date().toISOString(),
         profileName: profileName,
         profilePath: profilePath,
-        outcome: previewSuccess ? 'success' : 'failed',
+        outcome: applyResult.envelope ? (previewSuccess ? 'success' : 'failed') : 'unknown',
         counts: { installed, alreadyPresent },
         durationMs,
         artifactPaths: {
@@ -2315,7 +2340,7 @@ function AppContent() {
       if (previewError) {
         throw new EngineEnvelopeError(previewError);
       }
-      throw new Error('Preview failed');
+      throw new Error(applyResult.envelope ? 'Preview failed' : 'Preview result unavailable');
     }
 
     return {
@@ -2335,6 +2360,9 @@ function AppContent() {
       configResolutions: envelopeData?.configResolutions,
       configResolutionSummary: envelopeData?.configResolutionSummary,
       warnings: envelopeData?.warnings,
+      settings: envelopeData?.settings,
+      destinationChoices: savedChoices?.apps,
+      destinationChoicesPath: savedChoices?.path ?? undefined,
     };
   };
 
@@ -2386,6 +2414,9 @@ function AppContent() {
     
     // Build apply command args with optional restore flags
     const applyArgs = ['--profile', profilePath];
+    if (restoreOptions?.destinationChoicesPath) {
+      applyArgs.push('--choices', restoreOptions.destinationChoicesPath);
+    }
     // Honor the user's "dry run" preference. Without this the Setup-flow
     // Apply button silently runs a real install (triggering UAC + winget
     // installs) even when settings.dryRunEnabled is true — the preview
@@ -2604,9 +2635,9 @@ function AppContent() {
     // This ensures "Working..." entries are updated to their final status (Failed, Installed, etc.)
     // The envelope's dry-run flag is authoritative for the finished app and restore rows.
     const dryRun = envelopeData?.dryRun ?? requestedDryRun;
-    const reconciledEvents = reconcileLiveActivity(appEventList, envelopeActions, dryRun).map((event) =>
+    const reconciledEvents = applyResult.envelope ? reconcileLiveActivity(appEventList, envelopeActions, dryRun).map((event) =>
       event.kind === 'restore' && event.preview !== dryRun ? { ...event, preview: dryRun } : event,
-    );
+    ) : [];
     // Bounded buffer: keep up to 2000 events for scrollback
     setLiveAppEvents(reconciledEvents.length > 2000 ? reconciledEvents.slice(-2000) : reconciledEvents);
 
@@ -2630,14 +2661,20 @@ function AppContent() {
 
     // Determine success: envelope.success is authoritative
     // Partial failure = success:false but error:null with failed > 0
-    const isSuccess = applyResult.envelope?.success ?? (applyResult.exitCode === 0);
+    const isSuccess = applyResult.envelope?.success === true;
+    const outcome = applyResult.envelope ? envelopeData?.outcome : 'unknown';
+    const outcomeUnknown = isUnknownApplyOutcome(outcome);
+    const runOutcome = outcomeUnknown ? 'unknown'
+      : outcome === 'partial' || outcome === 'failed' ? outcome
+        : isSuccess ? (failed > 0 ? 'partial' : 'success') : 'failed';
     const isPartialFailure = !isSuccess && applyResult.envelope?.error === null && failed > 0;
     const hasConfigTerminalData = (envelopeData?.configResolutions?.length ?? 0) > 0;
     
     // A failed config-generation command can still carry the canonical terminal
     // resolution/rollback rows. Preserve that structured result for the GUI;
     // hard failures without terminal data keep the existing error path.
-    if (!isSuccess && !isPartialFailure && !hasConfigTerminalData) {
+    const hasMachineStateResult = outcome !== undefined || (envelopeData?.settings?.length ?? 0) > 0;
+    if (!isSuccess && !isPartialFailure && !hasConfigTerminalData && !hasMachineStateResult) {
       if (applyResult.envelope?.error) {
         throw new EngineEnvelopeError(applyResult.envelope.error);
       }
@@ -2666,7 +2703,7 @@ function AppContent() {
         timestamp: new Date().toISOString(),
         profileName: profileName,
         profilePath: profilePath,
-        outcome: isSuccess ? (failed > 0 ? 'partial' : 'success') : 'failed',
+        outcome: runOutcome,
         counts: { installed, alreadyPresent, skipped, failed },
         durationMs,
         artifactPaths: {
@@ -2693,7 +2730,9 @@ function AppContent() {
     setLifecycleState(newState);
     
     // Update progress message based on outcome
-    if (failed > 0) {
+    if (outcomeUnknown) {
+      setOverviewActionProgress('setup', { message: 'Setup result unknown' });
+    } else if (failed > 0) {
       setOverviewActionProgress('setup', { 
         message: `${installed} installed, ${failed} failed`,
         detail: `${alreadyPresent} already present`
@@ -2730,6 +2769,9 @@ function AppContent() {
       configResolutions: envelopeData?.configResolutions,
       configResolutionSummary: envelopeData?.configResolutionSummary,
       warnings: envelopeData?.warnings,
+      outcome,
+      stateRunId: envelopeData?.stateRunId,
+      settings: envelopeData?.settings,
       error: applyResult.envelope?.error,
     };
   };
@@ -2993,7 +3035,7 @@ function AppContent() {
                           const pushEmail = backupStatusData?.email;
                           if (backupProviderKind === 'endstate-cloud' && !hasSeenFirstPushFor(pushEmail)) {
                             showToast(
-                              'First Endstate Cloud backup saved. Your Endstate application list and supported non-secret settings are available on another Windows PC.',
+                              'First Endstate Cloud backup saved. Review which apps and settings can be restored on another computer.',
                               'success',
                             );
                             markFirstPushFor(pushEmail);
@@ -3023,7 +3065,8 @@ function AppContent() {
                     }
                   : undefined
               }
-              onStartCapture={async () => {
+              portableSupported={engineSupportsCommandFlag(state.capabilities?.data, 'capture', '--portable')}
+              onStartCapture={async (portable = false) => {
                 setSaveFlowCompleted(false);
                 setIsRunning(true);
                 setCaptureStage(null);
@@ -3033,7 +3076,7 @@ function AppContent() {
                 setOverviewActionStatus('capture', 'running');
                 setOverviewActionProgress('capture', { message: 'Scanning installed applications...' });
                 try {
-                  const result = await handleCaptureFromOverview();
+                  const result = await handleCaptureFromOverview(portable);
                   setOverviewActionStatus('capture', 'success');
                   setFlowHasWork(prev => ({ ...prev, save: true }));
 
@@ -3043,7 +3086,8 @@ function AppContent() {
                   // advertises --if-changed (ifChangedSupported defaults false).
                   const autoBackupPath = result.envelopeData?.outputPath;
                   if (
-                    autoBackupPath &&
+                    // A reduced transfer must not replace the machine's full automatic backup.
+                    !portable && autoBackupPath &&
                   autoBackupAvailable({
                     hostedBackupSupported,
                     ifChangedSupported,
@@ -3068,7 +3112,7 @@ function AppContent() {
                   return {
                     count: result.count,
                     draftText: result.draftText,
-                    apps: (result.appsIncluded ?? []).map(a => ({ id: a.id, name: a.name, source: a.source })),
+                    apps: result.appsIncluded ?? [],
                     outputPath: result.envelopeData?.outputPath,
                     outputFormat: result.envelopeData?.outputFormat,
                     configsIncluded: result.envelopeData?.configsIncluded,
@@ -3093,13 +3137,17 @@ function AppContent() {
                   await ensureDirectory(storageDir);
                   const { save } = await import('@tauri-apps/plugin-dialog');
                   const savePath = await save({
-                    defaultPath: `${storageDir}\\${defaultName}`,
+                    defaultPath: joinLocalPath(storageDir, defaultName),
                     filters: isZip
                       ? [{ name: 'Endstate Bundle', extensions: BUNDLE_DIALOG_EXTENSIONS }]
                       : [{ name: 'Endstate Profile', extensions: ['jsonc'] }],
                     title: 'Save Capture File',
                   });
                   if (!savePath) return { saved: false };
+                  const baselines = [scheduleStatusData?.manifest, settingsRef.current.scheduleManifestPath];
+                  if (captureResult.portable && baselines.some(path => path && profilePathKey(path) === profilePathKey(savePath))) {
+                    throw new Error('Scheduled checks use this file. Choose another file for the transfer.');
+                  }
                   savedPath = savePath;
                   if (isZip) {
                     await invoke('copy_file', { sourcePath: captureResult.outputPath, destPath: savePath });
@@ -3114,10 +3162,10 @@ function AppContent() {
                   // baseline on its own — no sidecar to write, and nothing to
                   // keep paired with the bundle. If protection is already on,
                   // re-point the task at the fresh snapshot (idempotent).
-                  const baselinePath = resolveScheduleBaselinePath(
-                    savePath,
-                    scheduleBundleManifestCapable,
-                  );
+                  // A transfer omits local settings that scheduled checks still need.
+                  const baselinePath = captureResult.portable
+                    ? null
+                    : resolveScheduleBaselinePath(savePath, scheduleBundleManifestCapable);
                   if (baselinePath) {
                     if (!updateSettings({ scheduleManifestPath: baselinePath })) {
                       showToast('File saved, but Endstate could not remember it for scheduled setup checks.', 'warning');
@@ -3139,9 +3187,13 @@ function AppContent() {
                   if (isZip) {
                     try {
                       const base64 = await invoke<string>('read_file_base64', { path: captureResult.outputPath });
+                      if (!base64) throw new Error('The capture file is empty.');
                       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
                       blob = new Blob([bytes], { type: 'application/zip' });
                     } catch {
+                      if (captureResult.portable) {
+                        throw new Error('Could not read the transfer file. Try saving again.');
+                      }
                       // read_file_base64 unavailable — fall back to jsonc text
                       blob = new Blob([captureResult.draftText], { type: 'application/json' });
                       downloadName = defaultName.replace(DEFAULT_BUNDLE_EXTENSION, '.jsonc');
@@ -3233,7 +3285,7 @@ function AppContent() {
                           const pushEmail = backupStatusData?.email;
                           if (backupProviderKind === 'endstate-cloud' && !hasSeenFirstPushFor(pushEmail)) {
                             showToast(
-                              'First Endstate Cloud backup saved. Your Endstate application list and supported non-secret settings are available on another Windows PC.',
+                              'First Endstate Cloud backup saved. Review which apps and settings can be restored on another computer.',
                               'success',
                             );
                             markFirstPushFor(pushEmail);
@@ -3295,7 +3347,7 @@ function AppContent() {
                 setOverviewActionStatus('setup', 'running');
                 setOverviewActionProgress('setup', { message: 'Evaluating changes' });
                 try {
-                  const result = await handlePreviewFromOverview(profile, previewOptions.restoreIntent);
+                  const result = await handlePreviewFromOverview(profile, previewOptions.restoreIntent, previewOptions.destinationChoices);
                   setOverviewActionStatus('setup', result.success === false ? 'error' : 'success');
                   setFlowHasWork(prev => ({ ...prev, setup: true }));
                   return result;
@@ -3316,7 +3368,8 @@ function AppContent() {
                   const result = await handleApplyFromOverview(profile, restoreOptions);
                   setOverviewActionStatus(
                     'setup',
-                    result.success === false || result.failed > 0 ? 'error' : 'success',
+                    result.success === false || result.failed > 0 || result.settings?.some(setting => setting.status === 'failed') ? 'error'
+                      : isUnknownApplyOutcome(result.outcome) || (!result.dryRun && result.outcome === 'partial') ? 'partial' : 'success',
                   );
                   setFlowHasWork(prev => ({ ...prev, setup: true }));
                   return result;
@@ -3327,6 +3380,46 @@ function AppContent() {
               }}
               onUndoDryRun={() => runEndstateOnce<EndstateEnvelope<EndstateRevertData>>(settings, 'revert', ['--dry-run'])}
               onUndoExecute={() => runEndstateOnce<EndstateEnvelope<EndstateRevertData>>(settings, 'revert', [])}
+              onVerifyRun={async (profile, choicesPath, onlyAppIds, restoredModules) => {
+                const args = ['--profile', profile.path];
+                const selection = buildOnlyFlagValue(onlyAppIds);
+                if (selection) {
+                  if (!engineSupportsCommandFlag(state.capabilities?.data, 'verify', '--only')) {
+                    throw new Error('This engine cannot verify just the selected apps.');
+                  }
+                  args.push('--only', selection);
+                }
+                if (choicesPath) {
+                  if (!supportsDestinationChoices(state.capabilities?.data, 'verify')) {
+                    throw new Error('This engine cannot verify the saved destination choices.');
+                  }
+                  args.push('--choices', choicesPath);
+                }
+                // Verify checks what the setup restored: nothing when settings restore was off, otherwise the selected modules.
+                if (restoredModules?.length) {
+                  if (engineSupportsCommandFlag(state.capabilities?.data, 'verify', '--restore-filter')) args.push('--restore-filter', restoredModules.join(','));
+                } else if (restoredModules && engineSupportsCommandFlag(state.capabilities?.data, 'verify', '--no-restore')) {
+                  args.push('--no-restore');
+                }
+                setIsRunning(true);
+                try {
+                  return await runEndstateOnce<EndstateEnvelope<EndstateVerifyData>>(settings, 'verify', args);
+                } finally {
+                  setIsRunning(false);
+                }
+              }}
+              onRollbackRun={async (runId, dryRun) => {
+                setIsRunning(true);
+                try {
+                  return await runEndstateOnce<EndstateEnvelope<EndstateRollbackData>>(
+                    settings,
+                    'rollback',
+                    ['--run-id', runId, '--enable-restore', dryRun ? '--dry-run' : '--confirm'],
+                  );
+                } finally {
+                  setIsRunning(false);
+                }
+              }}
               onUndoComplete={(data) => {
                 showToast(
                   `Undid ${data.revertCount} ${data.revertCount === 1 ? 'setting' : 'settings'} successfully`,
@@ -3962,9 +4055,10 @@ function AppContent() {
                           <div className="flex items-center gap-2">
                             <div className={`w-2 h-2 rounded-full ${
                               summary.outcome === 'success' ? 'bg-success' : 
-                              summary.outcome === 'partial' ? 'bg-warning' : 'bg-destructive'
+                              summary.outcome === 'partial' || summary.outcome === 'unknown' ? 'bg-warning' : 'bg-destructive'
                             }`} />
                             <span className="text-sm font-medium capitalize">{summary.mode}</span>
+                            {summary.outcome === 'unknown' && <span className="text-xs text-muted-foreground">Outcome unknown</span>}
                             {summary.profileName && (
                               <span className="text-xs text-muted-foreground">• {summary.profileName}</span>
                             )}

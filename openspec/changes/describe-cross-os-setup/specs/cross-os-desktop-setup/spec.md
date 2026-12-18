@@ -1,0 +1,144 @@
+## ADDED Requirements
+
+### Requirement: Linux uses the engine's discovery and setup workflows
+
+The desktop app SHALL offer capture and setup through its standard controls on Linux. The engine SHALL determine discovery sources, ownership, portability and package availability. The GUI SHALL display reported gaps and unsupported operations without claiming they succeeded.
+
+#### Scenario: A setup contains a mix of transferable and unresolved items
+
+- **WHEN** the user previews the setup on the current computer
+- **THEN** the GUI shows the engine's matches, skipped items and relevant settings
+- **AND** the GUI leaves uncertain outcomes visible
+
+#### Scenario: An app needs a native system package
+
+- **WHEN** the engine reports a native package transport and a separate approval requirement
+- **THEN** the GUI shows the reported installer and package details
+- **AND** choosing the app SHALL NOT grant administrator approval or trigger elevation
+
+### Requirement: A portable transfer preserves the full backup
+
+The GUI SHALL save the engine's portable bundle intact. It SHALL preserve the full backup used for the automatic backup push and scheduled checks. The GUI SHALL NOT offer to push a transfer as a backup, because that would replace the hosted full backup with the reduced file.
+
+#### Scenario: An export contains only applications
+
+- **WHEN** a portable capture includes apps and no preferences
+- **THEN** the GUI reports that no portable preferences were captured
+- **AND** the GUI offers the transfer file without changing the scheduled backup
+
+#### Scenario: A transfer would replace the scheduled backup
+
+- **WHEN** the user chooses the saved schedule path for a portable transfer
+- **THEN** the GUI asks for another path and leaves the existing file intact
+
+#### Scenario: A transfer bundle is unreadable
+
+- **WHEN** the GUI cannot read the portable bundle for download
+- **THEN** the GUI reports the failure and offers a retry without fabricating a manifest
+
+### Requirement: Destination choices are private and explicit
+
+The GUI SHALL present only options supplied by the engine for the current destination. Alternative choices, lossy matches and non-free packages SHALL require explicit selection. The GUI SHALL keep each choice in private local app data for that destination profile.
+
+#### Scenario: A preference needs a playback device
+
+- **WHEN** the engine offers destination playback devices for a setting
+- **THEN** the GUI offers the listed devices and an option to make no choice, which leaves the setting skipped
+- **AND** the GUI previews the saved destination choice before applying it
+
+#### Scenario: An app needs both lossy and non-free consent
+
+- **WHEN** the engine reports both requirements for an app
+- **THEN** the GUI presents separate controls for each approval
+- **AND** approving one does not supply the other or grant administrative permission
+
+#### Scenario: One control changes while another choice exists for the same app
+
+- **WHEN** the user picks a playback device for an app that has a lossy or non-free approval, or changes the approval for an app that has a playback device
+- **THEN** the GUI keeps the other choice
+- **AND** a skip or an alternative replaces the device, which the engine refuses to combine, and choosing a device for an app that has a skip or an alternative replaces that skip or alternative
+
+#### Scenario: The user changes an app choice
+
+- **WHEN** the user selects an engine-supplied option, skips the app or clears a saved choice
+- **THEN** the GUI refreshes the preview with the updated choices
+- **AND** apply and verify use those choices for the same destination profile
+
+### Requirement: Settings outcomes and run undo use the engine's result
+
+The GUI SHALL show portable settings outcomes from the completed command. It SHALL show failed, skipped and unknown outcomes separately, using the engine's message for an action when it sends one. It SHALL preserve the existing explicit consent to restore selected modules and SHALL keep Undo settings for restored configuration files.
+
+#### Scenario: The user reviews undo for a completed run
+
+- **WHEN** the engine returned a state run ID and the user requests undo
+- **THEN** the GUI requests a dry run for that ID
+- **AND** it offers confirmation only after the engine returns a successful preview
+- **AND** a confirmed undo uses the same ID and shows the engine's terminal result
+
+#### Scenario: Undo covers packages and preferences, not restored files
+
+- **WHEN** the result screen offers run undo for a run that also restored configuration files
+- **THEN** the GUI states that run undo reverses the apps and portable preferences and leaves the files to Undo settings
+- **AND** it says that files Home Manager activated on Linux stay as they are, because neither run undo nor Undo settings reverts them
+- **AND** Undo settings stays available
+
+#### Scenario: An undo preview cannot run or cannot list packages
+
+- **WHEN** the engine refuses the undo preview, or returns a preview that reports `partial`
+- **THEN** the GUI headlines it as an unavailable preview with the engine's message and offers no confirmation
+
+#### Scenario: A preview that switches a native package generation
+
+- **WHEN** a successful preview names a native package generation, whether or not it lists side-lane packages to remove
+- **THEN** the GUI says the generation switch removes packages the preview does not name, before it offers confirmation
+
+#### Scenario: Undo keeps a preference
+
+- **WHEN** a confirmed undo reports a preference as kept
+- **THEN** the GUI headlines the undo as partially completed and shows each kept row with its reason and the engine's warning that the run's apps stay installed
+
+#### Scenario: The user left settings restoration off
+
+- **WHEN** a setup runs without settings restoration
+- **THEN** the engine reports each setting skipped with reason `restore_disabled` and the outcome it computes, and the GUI shows that outcome as sent
+- **AND** each skipped setting row names that reason
+
+#### Scenario: The setup has a gap or a failure
+
+- **WHEN** the engine reports the setup as partial
+- **THEN** the GUI names the reason on each skipped or failed row, and the setup card checks failures before `partial`, so a run with a failed item reads "Setup completed with errors"
+- **AND** the overview shows an error when an app or a setting failed, and a warning state headlined as needing review when the run is partial with no failure
+- **AND** an outcome the GUI does not know shows the overview as needing review, for a live apply and for an apply that the dry-run preference made a preview
+- **AND** a dry run with skipped items shows the overview as success, because nothing was changed and the preview lists each skipped item
+
+#### Scenario: Verify after a setup
+
+- **WHEN** a live setup returned a run ID and the user chooses Verify setup
+- **THEN** the GUI runs verify for the same profile with the saved choices and the same app selection, and with `--no-restore` when the setup did not restore settings, or `--restore-filter` with the restored modules after a partial restore
+- **AND** it headlines the result as unavailable, as finding issues, as incomplete, as complete or as complete with a count of items not checked, and names each failed check with the engine's message
+- **AND** it lists each skipped item the engine returns, with the engine's message or a reason
+- **AND** an error envelope is headlined as unavailable, not as issues found
+
+#### Scenario: Saved choices cannot be read at start-up
+
+- **WHEN** the start-up verify cannot read the profile's saved choices
+- **THEN** the GUI runs that verify without them, so skipped or replaced apps are judged against the original manifest
+- **AND** the setup preview for that profile is blocked with the app's error until the file is replaced
+- **AND** the app warns that the check ran without the choices, and the overview's verify result reflects the original manifest
+
+#### Scenario: Run undo is hidden on Windows
+
+- **WHEN** the setup result is shown on Windows
+- **THEN** the GUI offers Undo settings but not run undo, until the Windows acceptance run has passed
+
+#### Scenario: Run undo is available only for the run just applied
+
+- **WHEN** the user leaves the setup result or restarts the app
+- **THEN** the GUI no longer offers run undo for that run
+- **AND** on Linux and macOS the CLI can still undo it, because it shares the app's state directory; on Windows the GUI's state is separate and no tool undoes the run
+
+#### Scenario: A result is unknown
+
+- **WHEN** the engine returns no result envelope or an outcome the GUI does not know
+- **THEN** the setup card shows the result as unknown and does not count it as success
+- **AND** the overview shows an outcome the GUI does not know as needing review, and a missing envelope as an error with the unknown message as its detail
