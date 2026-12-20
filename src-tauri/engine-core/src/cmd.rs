@@ -84,7 +84,7 @@ pub struct ProfileSummary {
 /// All engine process spawn sites MUST use this helper instead of Command::new(exe)
 /// directly. See CLAUDE.md (Rust Backend).
 pub fn build_engine_command(exe: impl AsRef<OsStr>, args: &[String]) -> Command {
-    let mut cmd = Command::new(exe);
+    let mut cmd = crate::child_env::host_command(exe);
     cmd.args(args);
 
     // Pass through ENDSTATE_ROOT so the Go binary can find modules/, payload/, etc.
@@ -134,12 +134,17 @@ pub fn get_default_profiles_directory() -> Result<String, String> {
 /// The one place that names the capture cache folder. Recovery-file cleanup
 /// only works while the folder that writes and the folder that cleans agree.
 fn capture_cache_dir() -> Option<std::path::PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("Endstate").join("cache").join("captures"))
+    match std::env::consts::OS {
+        // Linux and macOS keep disposable files in the user cache folder, named
+        // in lowercase like the CLI's own folders. Windows keeps LocalAppData.
+        "linux" | "macos" => dirs::cache_dir().map(|d| d.join("endstate").join("captures")),
+        _ => dirs::data_local_dir().map(|d| d.join("Endstate").join("cache").join("captures")),
+    }
 }
 
 pub fn get_capture_cache_directory() -> Result<String, String> {
     let cache_dir = capture_cache_dir()
-        .ok_or_else(|| "Failed to determine LocalAppData directory".to_string())?;
+        .ok_or_else(|| "Failed to determine the capture cache directory".to_string())?;
     fs::create_dir_all(&cache_dir)
         .map_err(|e| format!("Failed to create capture cache directory: {}", e))?;
     cache_dir
@@ -155,6 +160,7 @@ pub fn copy_file(source_path: &str, dest_path: &str) -> Result<(), String> {
         return Err(format!("Source file does not exist: {}", source_path));
     }
     if let Some(parent) = dest.parent() {
+        require_full_folder_path(parent)?;
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create destination directory: {}", e))?;
     }
@@ -188,10 +194,38 @@ pub fn cleanup_capture_cache() -> Result<(), String> {
     Ok(())
 }
 
+/// A folder that a person chose for their setups must be a full path on this
+/// computer. Anything else, such as `Documents`, `~/Setups`, a `file://` address
+/// or a path of another OS, would resolve against the app's working directory
+/// and create a folder named after it there. `~` is refused, not expanded: the
+/// stored text is the folder, and nothing else in the app expands it.
+/// Windows keeps its valid forms: `C:\x`, `C:/x` and `\\server\share\x`.
+pub fn require_full_folder_path(path: &Path) -> Result<(), String> {
+    if path.is_absolute() && !path.to_string_lossy().contains('\0') {
+        return Ok(());
+    }
+    Err(if cfg!(windows) {
+        "That isn't a full folder path. Enter one that starts with a drive letter, like C:\\Users\\you\\Setups."
+    } else if cfg!(target_os = "macos") {
+        "That isn't a full folder path. Enter one that starts with /, like /Users/you/Setups."
+    } else {
+        "That isn't a full folder path. Enter one that starts with /, like /home/you/Setups."
+    }
+    .to_string())
+}
+
+/// The refusal that `require_full_folder_path` gives for a typed folder, or None when it
+/// is a full path. The storage field asks this before it keeps a draft, so the field and
+/// every command that takes the folder (`ensure_dir`, `save_profile`) share one rule.
+pub fn full_folder_path_problem(path: &str) -> Option<String> {
+    require_full_folder_path(Path::new(path)).err()
+}
+
 pub fn ensure_dir(path: &str) -> Result<(), String> {
     if path.is_empty() {
         return Err("Directory path cannot be empty".to_string());
     }
+    require_full_folder_path(Path::new(path))?;
     fs::create_dir_all(path).map_err(|e| format!("Failed to create directory: {}", e))
 }
 
@@ -216,6 +250,7 @@ struct StagingDirectory {
 
 impl StagingDirectory {
     fn create(profiles_dir: &Path) -> Result<Self, String> {
+        require_full_folder_path(profiles_dir)?;
         fs::create_dir_all(profiles_dir)
             .map_err(|e| format!("Failed to create profiles directory: {}", e))?;
 
@@ -410,6 +445,7 @@ fn require_valid_profile(path: &Path) -> Result<(), String> {
 }
 
 fn create_staged_manifest(profiles_dir: &Path, content: &[u8]) -> Result<PathBuf, String> {
+    require_full_folder_path(profiles_dir)?;
     fs::create_dir_all(profiles_dir)
         .map_err(|e| format!("Failed to create profiles directory: {}", e))?;
 
@@ -602,6 +638,15 @@ fn import_zip_archive<R: Read + Seek>(
     Ok(committed_manifest_string)
 }
 
+/// What a person sees when a bundle cannot be opened as an archive. The zip
+/// library's own wording ("Could not find EOCD") names a file-format field, which
+/// says nothing a person can act on. The detail goes to the log instead.
+fn unreadable_bundle(error: zip::result::ZipError) -> String {
+    eprintln!("Bundle could not be opened as an archive: {error}");
+    "This bundle can't be read. The file may be damaged or incomplete, so export it again."
+        .to_string()
+}
+
 pub fn extract_zip_profile(zip_path: &str, profiles_dir: &str) -> Result<String, String> {
     let source = Path::new(zip_path);
     if !source.exists() || !source.is_file() {
@@ -612,8 +657,7 @@ pub fn extract_zip_profile(zip_path: &str, profiles_dir: &str) -> Result<String,
         .and_then(|value| value.to_str())
         .ok_or_else(|| "Invalid zip file name".to_string())?;
     let file = fs::File::open(source).map_err(|e| format!("Failed to open zip file: {}", e))?;
-    let archive =
-        zip::ZipArchive::new(file).map_err(|e| format!("Failed to read zip archive: {}", e))?;
+    let archive = zip::ZipArchive::new(file).map_err(unreadable_bundle)?;
     import_zip_archive(archive, file_name, Path::new(profiles_dir))
 }
 
@@ -627,8 +671,7 @@ pub fn import_zip_from_base64(
     let bytes = STANDARD
         .decode(data)
         .map_err(|e| format!("Failed to decode base64 zip: {}", e))?;
-    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
-        .map_err(|e| format!("Failed to read zip archive: {}", e))?;
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(unreadable_bundle)?;
     import_zip_archive(archive, file_name, Path::new(profiles_dir))
 }
 
@@ -709,29 +752,100 @@ pub fn rename_file(old_path: &str, new_path: &str) -> Result<(), String> {
     fs::rename(old_file, new_file).map_err(|e| format!("Failed to rename file: {}", e))
 }
 
+/// Opens an existing folder in the system file manager. Anything else is
+/// refused, so the webview cannot start a file, a `file:` link or an app URL
+/// scheme through this command either.
 pub fn open_folder(path: &str) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("explorer")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    if !is_openable_folder(path) {
+        return Err("Only an existing folder can be opened.".to_string());
     }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    open_with_system_handler(path).map_err(|e| format!("Failed to open folder: {}", e))
+}
+
+/// Opens a web link or a folder in the system's default handler, for the app's
+/// own screens (checkout, billing, a self-hosted endpoint, a restored folder).
+///
+/// This replaces the shell plugin's `open`, which started the handler with the
+/// app's own environment and so failed from an AppImage. Anything that is not an
+/// `http(s)` link or an existing folder is refused: the webview must not be able
+/// to start an arbitrary file, a `file:` link or an app-specific URL scheme.
+pub fn open_external(target: &str) -> Result<(), String> {
+    // The serialized form is what reaches the handler, so a character that the
+    // handler's own command-line parser would read, such as `"`, arrives escaped.
+    let handed_over = match web_link(target) {
+        Some(link) => link,
+        None if is_openable_folder(target) => target.to_string(),
+        None => return Err("Only web links and existing folders can be opened.".to_string()),
+    };
+    open_with_system_handler(&handed_over).map_err(|e| format!("Failed to open the link: {}", e))
+}
+
+/// The serialized `http(s)` link for `target`, or None for anything else.
+fn web_link(target: &str) -> Option<String> {
+    if target.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
     }
-    #[cfg(target_os = "linux")]
-    {
-        Command::new("xdg-open")
-            .arg(path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
+    let lowered = target.to_ascii_lowercase();
+    let rest = lowered
+        .strip_prefix("https://")
+        .or_else(|| lowered.strip_prefix("http://"))?;
+    // The parser reads `https:///host` and `https:\\host` as `https://host`; the
+    // app never writes a link that way, so it is refused as written.
+    if rest.is_empty() || rest.starts_with(['/', '\\']) {
+        return None;
     }
-    Ok(())
+    let link = url::Url::parse(target).ok()?;
+    let web = matches!(link.scheme(), "http" | "https");
+    (web && link.host_str().is_some_and(|host| !host.is_empty())).then(|| link.to_string())
+}
+
+/// Whether `path` names an existing folder that is safe to hand to the system
+/// opener. A UNC share is a valid storage folder, so it stays openable: the
+/// storage commands already reach the same host. A macOS `.app` bundle is a
+/// folder that `open` launches, so it is refused on every OS, one rule.
+fn is_openable_folder(path: &str) -> bool {
+    let folder = Path::new(path);
+    let app_bundle = folder
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
+    !app_bundle && !path.chars().any(char::is_control) && folder.is_absolute() && folder.is_dir()
+}
+
+/// Hands `target` to the system opener. A Linux AppImage passes the opener a
+/// clean environment, without its mount entries and without APPDIR and APPIMAGE.
+#[cfg(target_os = "linux")]
+fn open_with_system_handler(target: &str) -> std::io::Result<()> {
+    use std::process::Stdio;
+    // The crate's list is xdg-open, then gio, gnome-open and kde-open (wslview first on WSL),
+    // so a desktop without xdg-open still opens the target. An opener that starts and then
+    // fails is not retried: its exit status arrives after this returns.
+    let mut last_error = None;
+    for mut command in open::commands(target) {
+        crate::child_env::clean_environment(&mut command, crate::child_env::Child::Opener);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        match command.spawn() {
+            Ok(mut child) => {
+                // The opener exits once it has passed the target on; reap it so a long
+                // session does not accumulate defunct processes.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error
+        .unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no opener found")))
+}
+
+/// Windows (ShellExecute) and macOS (`open`) open the target as the shell plugin did.
+#[cfg(not(target_os = "linux"))]
+fn open_with_system_handler(target: &str) -> std::io::Result<()> {
+    open::that_detached(target)
 }
 
 pub fn write_text_file_debug(filename: &str, content: &str) -> Result<String, String> {
@@ -1594,8 +1708,9 @@ pub fn validate_profile(path: &str) -> Result<ValidationResult, String> {
 #[cfg(test)]
 mod profile_validation_tests {
     use super::{
-        extract_zip_profile, import_profile, import_profile_text, import_zip_from_base64,
-        list_manifest_files, validate_config_payload_root, validate_profile_object,
+        copy_file, ensure_dir, extract_zip_profile, full_folder_path_problem, import_profile,
+        import_profile_text, import_zip_from_base64, list_manifest_files, require_full_folder_path,
+        validate_config_payload_root, validate_profile_object,
     };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use serde_json::json;
@@ -1762,6 +1877,80 @@ mod profile_validation_tests {
             .collect::<Vec<_>>();
         names.sort();
         names
+    }
+
+    /// A stored value that is not a full path used to create a folder named after
+    /// it in the working directory. Each unique name proves that nothing is made.
+    #[test]
+    fn a_storage_folder_that_is_not_a_full_path_is_refused_and_creates_nothing() {
+        let source = TestDir::new("refused-source");
+        let profile = source.path().join("setup.jsonc");
+        fs::write(&profile, VALID_V1).expect("write profile");
+        let tag = format!("endstate-refused-{}", std::process::id());
+        let rejected = [
+            format!("C:\\Users\\x\\{tag}\\Endstate"),
+            format!("\\\\server\\share\\{tag}"),
+            format!("~/{tag}"),
+            format!("file:///tmp/{tag}"),
+            format!("{tag}-Documents"),
+            format!("./{tag}"),
+        ];
+        for value in &rejected {
+            assert!(
+                require_full_folder_path(Path::new(value)).is_err(),
+                "{value}"
+            );
+            assert!(ensure_dir(value).is_err(), "{value}");
+            assert!(
+                import_profile_text(VALID_V1, "setup.jsonc", value).is_err(),
+                "{value}"
+            );
+            assert!(
+                import_profile(profile.to_str().expect("profile path"), value).is_err(),
+                "{value}"
+            );
+            let dest = format!("{value}/setup.jsonc");
+            assert!(
+                copy_file(profile.to_str().expect("profile path"), &dest).is_err(),
+                "{value}"
+            );
+            assert!(
+                crate::storage::save_profile(&dest, VALID_V1, None, true).is_err(),
+                "{value}"
+            );
+            assert!(!Path::new(value).exists(), "{value} was created");
+        }
+        assert!(!Path::new(&format!("{tag}-Documents")).exists());
+    }
+
+    /// The storage field shows this text, so it must be the text every command gives.
+    #[test]
+    fn the_storage_field_gets_the_same_answer_as_the_commands_that_take_the_folder() {
+        let root = TestDir::new("field-answer");
+        let full = root.path().to_str().expect("folder path").to_string();
+        assert_eq!(full_folder_path_problem(&full), None);
+        for typed in [
+            "Documents",
+            "~/Setups",
+            "file:///tmp/x",
+            " /tmp/x",
+            "C:\\Users\\x",
+        ] {
+            let problem =
+                full_folder_path_problem(typed).unwrap_or_else(|| panic!("{typed:?} accepted"));
+            assert!(problem.contains("isn't a full folder path"), "{problem}");
+            assert_eq!(ensure_dir(typed).err(), Some(problem));
+        }
+    }
+
+    #[test]
+    fn a_full_path_on_this_computer_is_accepted_and_created() {
+        let root = TestDir::new("accepted-folder");
+        let nested = root.path().join("Setups").join("deep");
+        let nested = nested.to_str().expect("folder path");
+        assert!(require_full_folder_path(Path::new(nested)).is_ok());
+        ensure_dir(nested).expect("create folder");
+        assert!(Path::new(nested).is_dir());
     }
 
     #[test]
@@ -2342,6 +2531,35 @@ mod profile_validation_tests {
         assert!(directory_names(&profiles).is_empty());
     }
 
+    /// A truncated or non-archive bundle used to surface the zip library's
+    /// "Could not find EOCD" in the toast.
+    #[test]
+    fn a_damaged_bundle_is_refused_in_plain_words_on_both_transports() {
+        let temp = TestDir::new("damaged-bundle");
+        let profiles = temp.path().join("profiles");
+        let bundle = temp.path().join("damaged.endstate");
+        fs::create_dir(&profiles).expect("create profiles");
+        fs::write(&bundle, b"PK this is not an archive").expect("write bundle");
+
+        let from_path = extract_zip_profile(
+            bundle.to_str().expect("bundle path"),
+            profiles.to_str().expect("profiles path"),
+        )
+        .expect_err("damaged bundle must fail");
+        let from_bytes = import_zip_from_base64(
+            &STANDARD.encode(b"PK this is not an archive"),
+            "damaged.endstate",
+            profiles.to_str().expect("profiles path"),
+        )
+        .expect_err("damaged bundle must fail");
+
+        for error in [from_path, from_bytes] {
+            assert!(error.contains("damaged or incomplete"), "{error}");
+            assert!(!error.contains("EOCD"), "{error}");
+        }
+        assert!(directory_names(&profiles).is_empty());
+    }
+
     #[test]
     fn incomplete_v2_zip_is_not_committed_or_discoverable() {
         let temp = TestDir::new("incomplete-v2-zip");
@@ -2878,6 +3096,99 @@ mod profile_validation_tests {
         assert!(
             !result.valid,
             "two captures sharing one payloadRoot must be rejected"
+        );
+    }
+}
+
+#[cfg(test)]
+mod external_target_tests {
+    use super::{is_openable_folder, open_external, open_folder, web_link};
+
+    /// A scratch folder holding a file and an `.app` folder, so the refusals below are about the
+    /// target and not about a missing path.
+    fn scratch() -> (tempfile::TempDir, String, String, String) {
+        let folder = tempfile::tempdir().expect("temp dir");
+        let folder_path = folder.path().to_string_lossy().to_string();
+        let file_path = folder.path().join("run.sh");
+        std::fs::write(&file_path, "#!/bin/sh\n").expect("file");
+        let bundle = folder.path().join("Editor.app");
+        std::fs::create_dir(&bundle).expect("bundle");
+        (
+            folder,
+            folder_path,
+            file_path.to_string_lossy().to_string(),
+            bundle.to_string_lossy().to_string(),
+        )
+    }
+
+    #[test]
+    fn web_links_and_existing_folders_are_the_only_targets_open_external_takes() {
+        let (_scratch, folder, file, bundle) = scratch();
+
+        assert!(web_link("https://example.com/checkout?plan=a&seat=2").is_some());
+        assert!(web_link("HTTP://example.com").is_some());
+        assert!(is_openable_folder(&folder));
+
+        for refused in [
+            "",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "mailto:someone@example.com",
+            "ftp://example.com/file",
+            "https://",
+            "https:///no-host",
+            "https:\\\\no-host",
+            "https://example.com/a b",
+            "https://example.com/\nsecond",
+            "relative/folder",
+            file.as_str(),
+            bundle.as_str(),
+            "/definitely/not/a/folder",
+        ] {
+            assert!(web_link(refused).is_none(), "{refused:?} read as a link");
+            assert!(!is_openable_folder(refused), "{refused:?} read as a folder");
+            // A refused target never reaches a process, so this stays side-effect free.
+            assert!(open_external(refused).is_err(), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn open_folder_takes_an_existing_folder_and_nothing_else() {
+        let (_scratch, _folder, file, bundle) = scratch();
+        // The four targets the renderer must not be able to start, and the rest of the refusals.
+        for refused in [
+            file.as_str(),
+            "file:///etc/passwd",
+            "ms-settings:privacy",
+            "relative/thing",
+            "https://example.com/",
+            bundle.as_str(),
+            "",
+        ] {
+            assert!(open_folder(refused).is_err(), "{refused:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_double_slash_prefix_is_judged_like_any_folder() {
+        // A storage folder on a share (`\\server\share`) must stay openable, so the
+        // prefix alone refuses nothing. On Unix `//` is the root folder, which exists.
+        assert!(is_openable_folder("//"));
+        assert!(!is_openable_folder("//no-such-folder-endstate/share"));
+    }
+
+    #[test]
+    fn a_link_reaches_the_opener_in_its_serialized_form() {
+        // A quote would reach explorer's own command-line parser as written.
+        assert_eq!(
+            web_link("https://example.com/a\"b?x=1").as_deref(),
+            Some("https://example.com/a%22b?x=1")
+        );
+        assert_eq!(
+            web_link("HTTPS://Example.COM").as_deref(),
+            Some("https://example.com/")
         );
     }
 }

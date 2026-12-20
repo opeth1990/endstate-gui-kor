@@ -290,13 +290,13 @@ fn cleanup_capture_cache() -> Result<(), String> {
 /// * `Err(String)` - Failed to create directory
 #[tauri::command]
 fn ensure_dir(path: String) -> Result<(), String> {
-    if path.is_empty() {
-        return Err("Directory path cannot be empty".to_string());
-    }
+    cmd_impl::ensure_dir(&path)
+}
 
-    fs::create_dir_all(&path).map_err(|e| format!("Failed to create directory: {}", e))?;
-
-    Ok(())
+/// The reason a typed storage folder is not a full path on this computer, or `None` when it is.
+#[tauri::command]
+fn full_folder_path_problem(path: String) -> Option<String> {
+    cmd_impl::full_folder_path_problem(&path)
 }
 
 /// Validate, stage, and commit a ZIP profile through the shared core importer.
@@ -586,33 +586,14 @@ fn write_text_file_debug(filename: String, content: String) -> Result<String, St
 /// * `Err(String)` - Failed to open folder
 #[tauri::command]
 fn open_folder(path: String) -> Result<(), String> {
-    use std::process::Command;
+    cmd_impl::open_folder(&path)
+}
 
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("explorer")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        Command::new("xdg-open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
-    }
-
-    Ok(())
+/// Open a web link (`http` or `https`) or an existing folder in the system's
+/// default handler, started without the app's own environment. Refuses anything else.
+#[tauri::command]
+fn open_external(target: String) -> Result<(), String> {
+    cmd_impl::open_external(&target)
 }
 
 /// Run endstate with streaming output.
@@ -953,7 +934,6 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -1006,12 +986,14 @@ pub fn run() {
             get_default_profiles_directory,
             get_capture_cache_directory,
             ensure_dir,
+            full_folder_path_problem,
             import_profile,
             import_profile_text,
             extract_zip_profile,
             import_zip_from_base64,
             show_file_dialog,
             open_folder,
+            open_external,
             read_text_file,
             read_file_base64,
             write_file_base64,

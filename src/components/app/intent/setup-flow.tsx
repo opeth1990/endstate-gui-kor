@@ -61,6 +61,7 @@ import {
   SETTINGS_GROUP_COPY,
   appModuleKey,
   settingsKind,
+  settingIdsOfModules,
   settingsModulesPhrase,
 } from '@/lib/settings-kind';
 import { formatAppIdentity } from '@/lib/app-identity';
@@ -73,6 +74,7 @@ import { CommandWarningList } from '@/components/app/command-warning-list';
 import { DestinationSetupDetails, SetupSettingResults } from './destination-setup-details';
 import { SetupRunControls } from './setup-run-controls';
 import { mergeDestinationChoice } from '@/lib/destination-choices';
+import { undoRefusal, type UndoRefusal } from '@/lib/undo-refusal';
 
 type SetupPhase = 'browse' | 'previewing' | 'preview-done' | 'applying' | 'apply-done' | 'error'
   | 'undo-checking' | 'undo-confirm' | 'undo-empty' | 'undo-running' | 'undo-done' | 'undo-error';
@@ -195,14 +197,28 @@ interface PreviewResult {
   destinationChoicesPath?: string;
 }
 
+function isSelectableSetting(setting: NonNullable<PreviewResult['settings']>[number]): boolean {
+  return setting.status === 'planned' || setting.reason === 'restore_disabled';
+}
+
 function setupRestoreModules(preview: PreviewResult | null): RestoreModuleRef[] {
   const modules = new Map((preview?.restoreModulesAvailable ?? []).map(module => [module.id, module]));
   for (const setting of preview?.settings ?? []) {
-    const selectable = setting.status === 'planned' || setting.reason === 'restore_disabled';
     const id = setting.moduleId;
-    if (selectable && id && !modules.has(id)) modules.set(id, { id, displayName: id });
+    if (isSelectableSetting(setting) && id && !modules.has(id)) modules.set(id, { id, displayName: id });
   }
   return [...modules.values()];
+}
+
+/** The settings of these modules the preview lists, one id per setting (see `settingIdsOfModules`). */
+function previewSettingIds(preview: PreviewResult | null, moduleIds: readonly string[]): string[] {
+  const rows = new Map<string, number>();
+  for (const setting of preview?.settings ?? []) {
+    if (isSelectableSetting(setting) && setting.moduleId) {
+      rows.set(setting.moduleId, (rows.get(setting.moduleId) ?? 0) + 1);
+    }
+  }
+  return settingIdsOfModules(moduleIds, rows);
 }
 
 export interface SetupPreviewOptions {
@@ -504,6 +520,12 @@ export function SetupFlow({
   const [undoDryRunData, setUndoDryRunData] = useState<EndstateRevertData | null>(null);
   const [undoExecuteData, setUndoExecuteData] = useState<EndstateRevertData | null>(null);
   const [undoError, setUndoError] = useState('');
+  // Where the files a failed live undo had already replaced were backed up, when the engine says.
+  const [undoErrorBackup, setUndoErrorBackup] = useState<string | null>(null);
+  // Set when the engine refused the undo for a reason it names; it carries the screen's own title and next step.
+  const [undoRefusalCopy, setUndoRefusalCopy] = useState<UndoRefusal | null>(null);
+  // The run whose package changes a confirmed undo reversed, so its results stop reading as installed.
+  const [undoneRunId, setUndoneRunId] = useState<string | null>(null);
   const previewGenerationRef = useRef(0);
   const activePreviewRef = useRef<{
     profilePath: string;
@@ -574,6 +596,7 @@ export function SetupFlow({
   );
   const partialApply = applyResult?.outcome === 'partial';
   const unknownApply = isUnknownApplyOutcome(applyResult?.outcome);
+  const runUndone = !!applyResult?.stateRunId && applyResult.stateRunId === undoneRunId;
   let applyVerdict = 'Setup complete';
   if (unknownApply) applyVerdict = applyResult?.dryRun ? 'Preview result unknown' : 'Setup result unknown';
   else if (applyResult?.dryRun) {
@@ -581,6 +604,8 @@ export function SetupFlow({
   } else if (applyResult?.outcome === 'failed') applyVerdict = 'Setup failed';
   else if (applyHasErrors) applyVerdict = 'Setup completed with errors';
   else if (partialApply) applyVerdict = 'Setup partially completed';
+  // Rollback removes the packages and leaves restored settings files where they are.
+  if (runUndone) applyVerdict = 'App installs undone';
   const reduced = prefersReducedMotion();
   const transition = reduced
     ? { duration: 0.01 }
@@ -607,6 +632,8 @@ export function SetupFlow({
       setUndoDryRunData(null);
       setUndoExecuteData(null);
       setUndoError('');
+      setUndoErrorBackup(null);
+      setUndoRefusalCopy(null);
     }
   }, [resetKey]);
 
@@ -710,6 +737,13 @@ export function SetupFlow({
       return false;
     });
   };
+
+  // The rows the results list shows. A rollback removes packages and leaves restored settings
+  // files in place, so afterwards the list keeps the settings rows and the settings-only
+  // entries, which never were installs, and drops the removed packages' rows.
+  const applyEvents = runUndone
+    ? (applyResult?.appEvents ?? []).filter(e => !isAppRow(e) || isConfigOnlyApp(e, applySynthesizedAppIds))
+    : applyResult?.appEvents ?? [];
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -880,6 +914,8 @@ export function SetupFlow({
     setUndoDryRunData(null);
     setUndoExecuteData(null);
     setUndoError('');
+    setUndoErrorBackup(null);
+    setUndoRefusalCopy(null);
     onFlowReset?.();
   };
 
@@ -890,9 +926,18 @@ export function SetupFlow({
     setUndoDryRunData(null);
     setUndoExecuteData(null);
     setUndoError('');
+    setUndoErrorBackup(null);
+    setUndoRefusalCopy(null);
     try {
       const result = await onUndoDryRun();
       if (!result.success) {
+        const refusal = undoRefusal(result.envelope?.error, 'preview');
+        if (refusal) {
+          setUndoRefusalCopy(refusal);
+          setUndoError(refusal.message);
+          setPhase('undo-error');
+          return;
+        }
         const combinedOutput = `${result.stdout ?? ''} ${result.stderr ?? ''} ${result.error.stderr ?? ''}`;
         if (/unknown command/i.test(combinedOutput)) {
           setUndoError('The installed CLI does not support undo. Please update or re-bootstrap endstate.');
@@ -921,10 +966,16 @@ export function SetupFlow({
   const handleExecuteUndo = async () => {
     if (!onUndoExecute) return;
     setPhase('undo-running');
+    setUndoRefusalCopy(null);
+    setUndoErrorBackup(null);
     try {
       const result = await onUndoExecute();
       if (!result.success) {
-        setUndoError(result.error.message);
+        const refusal = undoRefusal(result.envelope?.error, 'live');
+        const backup = result.envelope?.error?.detail?.backupLocation;
+        setUndoRefusalCopy(refusal);
+        setUndoErrorBackup(typeof backup === 'string' && backup ? backup : null);
+        setUndoError(refusal ? refusal.message : result.error.message);
         setPhase('undo-error');
         return;
       }
@@ -1383,6 +1434,7 @@ export function SetupFlow({
           const restoreModules = setupRestoreModules(previewResult);
           const availableModuleIds = restoreModules.map((ref) => ref.id);
           const settingsCount = availableModuleIds.length;
+          const availableSettingIds = previewSettingIds(previewResult, availableModuleIds);
           // Active settings reflect the user's restore selection
           const activeModuleIds = restoreIntent === 'apps-and-settings' ? selectedModules : [];
           const activeSettingsCount = activeModuleIds.length;
@@ -1477,8 +1529,8 @@ export function SetupFlow({
                         ].filter(Boolean).join(', ')}
                         {previewResult.appEvents.length === 0 && settingsCount > 0 && ' · '}
                         {settingsCount > 0 && (activeSettingsCount > 0
-                          ? `${settingsModulesPhrase(activeModuleIds)} selected`
-                          : `${settingsModulesPhrase(availableModuleIds)} available`)}
+                          ? `${settingsModulesPhrase(previewSettingIds(previewResult, activeModuleIds))} selected`
+                          : `${settingsModulesPhrase(availableSettingIds)} available`)}
                       </p>
                     )}
                   </div>
@@ -1702,7 +1754,7 @@ export function SetupFlow({
                         className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
                         data-testid="settings-restore-off-summary"
                       >
-                        {settingsModulesPhrase(availableModuleIds)} {settingsCount === 1 ? 'is' : 'are'} available but won&apos;t be restored
+                        {settingsModulesPhrase(availableSettingIds)} {availableSettingIds.length === 1 ? 'is' : 'are'} available but won&apos;t be restored
                       </div>
                     )}
                     <RestoreIntentToggle
@@ -1919,13 +1971,15 @@ export function SetupFlow({
             exit={{ opacity: 0, y: -8 }}
             transition={transition}
           >
-            <Card className={`border-l-2 ${applyHasErrors || partialApply || unknownApply ? 'border-l-amber-500/50' : 'border-l-green-500/50'}`}>
+            <Card className={`border-l-2 ${runUndone ? 'border-l-border' : applyHasErrors || partialApply || unknownApply ? 'border-l-amber-500/50' : 'border-l-green-500/50'}`}>
               <CardContent className="py-6 px-6">
                 {/* The verdict only: the filter chips below are the one place
                     for the counts. A run with no rows has no chips, so its
                     header keeps the app counts. */}
                 <div className="flex items-center gap-3 mb-4">
-                  {applyHasErrors || partialApply || unknownApply ? (
+                  {runUndone ? (
+                    <RotateCcw className="h-5 w-5 flex-shrink-0 text-muted-foreground" />
+                  ) : applyHasErrors || partialApply || unknownApply ? (
                     <XCircle className="h-5 w-5 flex-shrink-0 text-amber-500" />
                   ) : (
                     <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-green-500" />
@@ -1934,7 +1988,7 @@ export function SetupFlow({
                     <p className="text-sm font-medium">
                       {applyVerdict}
                     </p>
-                    {applyResult.appEvents.length === 0 && applyDisplayAppCounts.total > 0 && (
+                    {!runUndone && applyResult.appEvents.length === 0 && applyDisplayAppCounts.total > 0 && (
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {applyResult.dryRun
                           ? `${applyDisplayAppCounts.installed} would be installed, ${applyDisplayAppCounts.present} already present`
@@ -1947,7 +2001,10 @@ export function SetupFlow({
                   </div>
                 </div>
 
-                {applyResult.error && (
+                {/* After a rollback the apps' own rows (INSTALLED) and the run's errors and
+                    warnings are no longer true; the undo result below lists what was removed.
+                    The restored settings files stay, so their rows stay. */}
+                {!runUndone && applyResult.error && (
                   <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2" role="alert">
                     <p className="text-sm text-foreground">{applyResult.error.message}</p>
                     {applyResult.error.remediation && (
@@ -1958,9 +2015,9 @@ export function SetupFlow({
                   </div>
                 )}
 
-                <CommandWarningList warnings={applyResult.warnings} />
-                <DestinationSetupDetails actions={applyResult.actions} />
-                <SetupSettingResults items={applyResult.settings} />
+                {!runUndone && <CommandWarningList warnings={applyResult.warnings} />}
+                {!runUndone && <DestinationSetupDetails actions={applyResult.actions} />}
+                {!runUndone && <SetupSettingResults items={applyResult.settings} />}
                 {restoreIntent === 'apps-and-settings' && (applyResult.configResolutions?.length ?? 0) > 0 && (
                   <ConfigResolutionList
                     resolutions={applyResult.configResolutions ?? []}
@@ -1969,7 +2026,7 @@ export function SetupFlow({
                 )}
 
                 {/* Activity summary */}
-                {applyResult.appEvents.length > 0 && (() => {
+                {applyEvents.length > 0 && (() => {
                   const fullConfigMap = applyProfileConfigMap;
                   // Filter config map to only include entries for modules the user selected
                   const applyConfigMap = selectedModules.length > 0
@@ -1981,16 +2038,16 @@ export function SetupFlow({
                   // With no restore rows, the chip counts the app rows its
                   // filter shows (only when restore was requested).
                   const configMapSettingsCount = restoreIntent === 'apps-and-settings'
-                    ? settingsRowCount(applyResult.appEvents, applyConfigMap, applySynthesizedAppIds)
+                    ? settingsRowCount(applyEvents, applyConfigMap, applySynthesizedAppIds)
                     : 0;
                   const applySettingsTotal = applySettingsProcessed > 0 ? applySettingsProcessed : configMapSettingsCount;
                   // Partition filtered events
                   const applyAppsOnlyCount = appsOnlyCount(
-                    applyResult.appEvents,
+                    applyEvents,
                     applyConfigMap,
                     applySynthesizedAppIds,
                   );
-                  const allApplyEvents = filterEvents(applyResult.appEvents, applyConfigMap, applySynthesizedAppIds);
+                  const allApplyEvents = filterEvents(applyEvents, applyConfigMap, applySynthesizedAppIds);
                   // A row's status word and colour. Restore rows read
                   // RESTORING/RESTORED; app rows stay phase-aware ("apply").
                   const applyRowStatus = (event: AppEvent) => {
@@ -2054,20 +2111,24 @@ export function SetupFlow({
                     );
                   };
                   const showListBox = applyWingetEvents.length > 0 || showApplyConfigOnlySection;
+                  // The app counts describe installs that a rollback has just removed.
+                  const appCounts = runUndone
+                    ? { total: 0, installed: 0, present: 0, skipped: 0, failed: 0, unknown: 0 }
+                    : applyDisplayAppCounts;
                   return (
                   <div className="mt-3 border-t pt-3">
                     <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                      {applyDisplayAppCounts.total > 0 && (
+                      {appCounts.total > 0 && (
                         <FilterChip
                           onClick={clearFilters}
                           pressed={activeFilters.size === 0}
                           dimmed={activeFilters.size > 0}
                           className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                         >
-                          {applyDisplayAppCounts.total} {applyDisplayAppCounts.total === 1 ? 'app' : 'apps'}
+                          {appCounts.total} {appCounts.total === 1 ? 'app' : 'apps'}
                         </FilterChip>
                       )}
-                      {applyDisplayAppCounts.installed > 0 && (() => {
+                      {appCounts.installed > 0 && (() => {
                         // A preview's rows are still `to_install`; filter and word them so.
                         const installedKey = applyResult.dryRun ? 'to_install' : 'installed';
                         const installedColor = getColorClasses(applyResult.dryRun ? 'action' : 'success');
@@ -2078,48 +2139,48 @@ export function SetupFlow({
                             dimmed={activeFilters.size > 0 && !activeFilters.has(installedKey)}
                             className={`${installedColor.bg} ${installedColor.text}`}
                           >
-                            {applyDisplayAppCounts.installed} {applyResult.dryRun ? 'to install' : 'installed'}
+                            {appCounts.installed} {applyResult.dryRun ? 'to install' : 'installed'}
                           </FilterChip>
                         );
                       })()}
-                      {applyDisplayAppCounts.present > 0 && (
+                      {appCounts.present > 0 && (
                         <FilterChip
                           onClick={() => toggleFilter('present')}
                           pressed={activeFilters.has('present')}
                           dimmed={activeFilters.size > 0 && !activeFilters.has('present')}
                           className={chipColorClasses(getPhaseAwareStatus('present', 'apply').color)}
                         >
-                          {applyDisplayAppCounts.present} present
+                          {appCounts.present} present
                         </FilterChip>
                       )}
-                      {applyDisplayAppCounts.skipped > 0 && (
+                      {appCounts.skipped > 0 && (
                         <FilterChip
                           onClick={() => toggleFilter('skipped')}
                           pressed={activeFilters.has('skipped')}
                           dimmed={activeFilters.size > 0 && !activeFilters.has('skipped')}
                           className={`${getColorClasses('warn').bg} ${getColorClasses('warn').text}`}
                         >
-                          {applyDisplayAppCounts.skipped} skipped
+                          {appCounts.skipped} skipped
                         </FilterChip>
                       )}
-                      {applyDisplayAppCounts.failed > 0 && (
+                      {appCounts.failed > 0 && (
                         <FilterChip
                           onClick={() => toggleFilter('failed')}
                           pressed={activeFilters.has('failed')}
                           dimmed={activeFilters.size > 0 && !activeFilters.has('failed')}
                           className={`${getColorClasses('error').bg} ${getColorClasses('error').text}`}
                         >
-                          {applyDisplayAppCounts.failed} failed
+                          {appCounts.failed} failed
                         </FilterChip>
                       )}
-                      {applyDisplayAppCounts.unknown > 0 && (
+                      {appCounts.unknown > 0 && (
                         <FilterChip
                           onClick={() => toggleFilter('unknown')}
                           pressed={activeFilters.has('unknown')}
                           dimmed={activeFilters.size > 0 && !activeFilters.has('unknown')}
                           className={chipColorClasses('warn')}
                         >
-                          {applyDisplayAppCounts.unknown} unknown
+                          {appCounts.unknown} unknown
                         </FilterChip>
                       )}
                       {applySettingsTotal > 0 && (
@@ -2214,6 +2275,8 @@ export function SetupFlow({
                     key={applyResult.stateRunId}
                     onVerify={onVerifyRun ? () => onVerifyRun(selectedProfile, previewResult?.destinationChoicesPath, applyResult.onlyAppIds, applyResult.restoredModules) : undefined}
                     onRollback={onRollbackRun ? dryRun => onRollbackRun(applyResult.stateRunId!, dryRun) : undefined}
+                    onUndone={() => setUndoneRunId(applyResult.stateRunId ?? null)}
+                    actions={applyResult.actions}
                   />
                 )}
                 <div className="flex items-center gap-3 mt-6">
@@ -2333,7 +2396,7 @@ export function SetupFlow({
                 )}
 
                 <p className="text-xs text-amber-500 mb-4">
-                  Your current settings will be backed up first.
+                  Undo backs up the current files first, then replaces them.
                 </p>
 
                 <DetailsDisclosure title="Details">
@@ -2415,6 +2478,11 @@ export function SetupFlow({
                     </p>
                   </div>
                 </div>
+                {undoExecuteData.backupLocation && (
+                  <p className="text-xs text-muted-foreground mb-4 break-all">
+                    The files it replaced were backed up to: <span className="font-mono">{undoExecuteData.backupLocation}</span>
+                  </p>
+                )}
                 <Button onClick={handleBackToProfiles}>
                   Done
                 </Button>
@@ -2438,13 +2506,23 @@ export function SetupFlow({
                   <XCircle className={`h-5 w-5 ${undoExecuteData ? 'text-amber-500' : 'text-red-500'}`} />
                   <div>
                     <p className="text-sm font-medium">
-                      {undoExecuteData ? 'Completed with errors' : 'Something went wrong'}
+                      {undoRefusalCopy?.title ?? (undoExecuteData ? 'Completed with errors' : 'Something went wrong')}
                     </p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {undoError}
                     </p>
+                    {undoRefusalCopy?.nextStep && (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {undoRefusalCopy.nextStep}
+                      </p>
+                    )}
                   </div>
                 </div>
+                {undoErrorBackup && (
+                  <div className="mb-4 break-all text-xs">
+                    Replaced files were backed up to: <span className="font-mono">{undoErrorBackup}</span>
+                  </div>
+                )}
                 {undoExecuteData && (
                   <div className="space-y-1 mb-4 text-xs">
                     {undoExecuteData.revertCount > 0 && (
@@ -2459,11 +2537,26 @@ export function SetupFlow({
                         <span>{undoExecuteData.failCount}</span>
                       </div>
                     )}
+                    {undoExecuteData.backupLocation && (
+                      <div className="break-all">
+                        Replaced files were backed up to: <span className="font-mono">{undoExecuteData.backupLocation}</span>
+                      </div>
+                    )}
                   </div>
                 )}
-                <Button variant="ghost" onClick={handleBackToProfiles}>
-                  Back to profiles
-                </Button>
+                <div className="flex items-center gap-3">
+                  {undoRefusalCopy?.offerUndo && (
+                    <Button
+                      onClick={handleExecuteUndo}
+                      className="bg-amber-600 hover:bg-amber-700 text-white"
+                    >
+                      Undo
+                    </Button>
+                  )}
+                  <Button variant="ghost" onClick={handleBackToProfiles}>
+                    Back to profiles
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </motion.div>

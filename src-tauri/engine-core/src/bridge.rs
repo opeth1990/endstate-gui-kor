@@ -690,6 +690,17 @@ async fn handle_invoke(
                 Err(e) => err_response(e),
             }
         }
+        "full_folder_path_problem" => {
+            let path = req
+                .args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            ok_response(serde_json::json!(crate::cmd::full_folder_path_problem(
+                &path
+            )))
+        }
         "import_profile" => {
             let source_path = req
                 .args
@@ -748,6 +759,18 @@ async fn handle_invoke(
                 .unwrap_or("")
                 .to_string();
             match crate::cmd::open_folder(&path) {
+                Ok(()) => ok_response(serde_json::json!(null)),
+                Err(e) => err_response(e),
+            }
+        }
+        "open_external" => {
+            let target = req
+                .args
+                .get("target")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            match crate::cmd::open_external(&target) {
                 Ok(()) => ok_response(serde_json::json!(null)),
                 Err(e) => err_response(e),
             }

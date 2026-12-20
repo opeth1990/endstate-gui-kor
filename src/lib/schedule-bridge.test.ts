@@ -17,7 +17,9 @@ import {
   driftStateFromStatus,
   isBundlePath,
   resolveScheduleBaselinePath,
+  scheduleRegistrationBlock,
   ScheduleCommandError,
+  scheduleErrorText,
   ScheduleStatusSequencer,
 } from './schedule-bridge';
 import type { AppSettings } from '../settings';
@@ -157,6 +159,29 @@ describe('scheduleDisable / scheduleStatus', () => {
     expect(cliArgs()).toEqual([
       'discard-upload', '--artifact-sha256', 'sha256:ambiguous', '--confirm',
     ]);
+  });
+});
+
+describe('scheduleRegistrationBlock', () => {
+  it('reads the reason and remedy from the capabilities data', () => {
+    expect(
+      scheduleRegistrationBlock({
+        features: {
+          schedule: {
+            supported: true,
+            autoPush: false,
+            registration: { supported: false, reason: 'EPHEMERAL_EXECUTABLE', remedy: 'Install the deb package.' },
+          },
+        },
+      }),
+    ).toEqual({ reason: 'EPHEMERAL_EXECUTABLE', remedy: 'Install the deb package.' });
+  });
+
+  it('is not blocked when registration is supported or the engine does not say', () => {
+    const schedule = { supported: true, autoPush: false };
+    expect(scheduleRegistrationBlock({ features: { schedule: { ...schedule, registration: { supported: true } } } })).toBeNull();
+    expect(scheduleRegistrationBlock({ features: { schedule } })).toBeNull();
+    expect(scheduleRegistrationBlock(null)).toBeNull();
   });
 });
 
@@ -535,5 +560,24 @@ describe('resolveScheduleBaselinePath', () => {
     ]) {
       expect(resolveScheduleBaselinePath(savePath)).toBe(savePath);
     }
+  });
+});
+
+describe('scheduleErrorText', () => {
+  it('gives the engine message and then the remedy, so a refusal says why and what to do', () => {
+    const refused = new ScheduleCommandError({
+      code: 'TASK_REGISTRATION_FAILED',
+      message: 'The schedule cannot run from a mounted AppImage.',
+      remediation: 'Install Endstate, then turn scheduled checks on again.',
+    });
+    expect(scheduleErrorText(refused)).toBe(
+      'The schedule cannot run from a mounted AppImage. Install Endstate, then turn scheduled checks on again.',
+    );
+  });
+
+  it('does not repeat a remedy the message already holds, and passes other errors through', () => {
+    const same = new ScheduleCommandError({ code: 'X', message: 'Save a capture first.', remediation: 'Save a capture first.' });
+    expect(scheduleErrorText(same)).toBe('Save a capture first.');
+    expect(scheduleErrorText(new Error('boom'))).toBe('boom');
   });
 });

@@ -21,6 +21,7 @@ import {
   getPhaseAwareStatusForEvent,
 } from '@/lib/apply-utils';
 import { formatAppIdentity } from '@/lib/app-identity';
+import { computerNoun, thisComputer, useHostOs } from '@/lib/host-os';
 import type { CaptureConfigModule, CaptureWarning, SubscriptionStatus } from '@/types';
 import { DetailsDisclosure } from '@/components/ui/details-disclosure';
 import { CommandWarningDetails } from '@/components/app/command-warning-list';
@@ -28,6 +29,7 @@ import {
   NON_APP_SETTINGS_KINDS,
   SETTINGS_GROUP_COPY,
   joinPhrases,
+  settingIdsOfModules,
   settingsKind,
   settingsModulesParts,
   settingsModulesPhrase,
@@ -224,6 +226,7 @@ export function SaveFlow({
   onCloudInvitationShown,
   onCloudInvitationDismissed,
 }: SaveFlowProps) {
+  const hostOs = useHostOs();
   const [portable, setPortable] = useState(false);
   const [phase, setPhase] = useState<CapturePhase>('idle');
   const [result, setResult] = useState<CaptureResult | null>(null);
@@ -443,11 +446,29 @@ export function SaveFlow({
     capturedConfigs.length > 0
       ? capturedConfigs
       : (result?.configsIncluded ?? []).map(id => ({ id, displayName: id }));
+  // The settings the engine lists for a captured module are the portable
+  // settings of the apps it covers. Counted by setting, as setup counts them;
+  // a module it lists none for counts once.
+  const settingRows = new Map<string, number>();
+  const appsWithSettingRows = new Set<string>();
+  for (const mod of settingsToShow) {
+    const refs = new Set((mod.wingetRefs ?? []).map((ref) => ref.toLowerCase()));
+    for (const app of result?.apps ?? []) {
+      if (!refs.has(app.id.toLowerCase()) || !app.settingIds?.length) continue;
+      settingRows.set(mod.id, (settingRows.get(mod.id) ?? 0) + app.settingIds.length);
+      appsWithSettingRows.add(app.id);
+    }
+  }
+  const capturedSettingIds = settingIdsOfModules(settingsToShow.map((mod) => mod.id), settingRows);
   const settingsCount = settingsToShow.length;
-  const capturedSettingsPhrase = settingsModulesPhrase(settingsToShow.map((mod) => mod.id));
+  const capturedSettingsPhrase = settingsModulesPhrase(capturedSettingIds);
 
   // Build lookup: winget ID → has captured settings (for inline icon on app row)
   const preferences = (result?.apps ?? []).flatMap(app => app.settingIds ?? []);
+  // Preferences that a captured module already counts are not counted twice.
+  const otherPreferencesCount = (result?.apps ?? [])
+    .filter((app) => !appsWithSettingRows.has(app.id))
+    .reduce((total, app) => total + (app.settingIds?.length ?? 0), 0);
   const appsOnlyTransfer = result?.portable && result.count > 0 && preferences.length === 0;
   const settingsByApp = new Set((result?.apps ?? []).filter(app => app.settingIds?.length).map(app => app.id));
   for (const mod of settingsToShow) {
@@ -635,14 +656,14 @@ export function SaveFlow({
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Found {result.count} {result.count === 1 ? 'app' : 'apps'}
                       {/* The headline and the cloud invitation count the same
-                          captured modules (`settingsToShow`), one number per
-                          settings group. `settingsToShow` falls back to
+                          captured settings (`capturedSettingIds`), one number
+                          per settings group. `settingsToShow` falls back to
                           `configsIncluded` when the engine omits structured
                           `configModules`. The settings chip counts the app rows
                           its filter shows. */}
                       {appsOnlyTransfer && <> &middot; No portable preferences captured</>}
-                      {preferences.length > 0 && (
-                        <> &middot; {preferences.length} portable {preferences.length === 1 ? 'preference' : 'preferences'}</>
+                      {otherPreferencesCount > 0 && (
+                        <> &middot; {otherPreferencesCount} portable {otherPreferencesCount === 1 ? 'preference' : 'preferences'}</>
                       )}
                       {settingsCount > 0 && (
                         <> &middot; {capturedSettingsPhrase} captured</>
@@ -696,7 +717,7 @@ export function SaveFlow({
                 {result.apps.length > 0 && (
                   <div className="mt-3 border-t pt-3">
                     <div className="mb-2">
-                      <p className="text-xs font-medium">Apps found on this PC</p>
+                      <p className="text-xs font-medium">Apps found on {thisComputer(hostOs)}</p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
                         These apps are included for setup on another computer.
                       </p>
@@ -803,7 +824,7 @@ export function SaveFlow({
                         {SETTINGS_GROUP_COPY[kind].heading}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5 mb-2">
-                        Saved with this setup. On the new PC, you choose whether to restore them.
+                        Saved with this setup. On the new {computerNoun(hostOs)}, you choose whether to restore them.
                       </p>
                       <div className="space-y-1">
                         {modules.map(mod => (
@@ -950,7 +971,7 @@ export function SaveFlow({
                             <p className="text-xs text-muted-foreground mt-0.5">
                               {joinPhrases([
                                 `${result.count} ${result.count === 1 ? 'application' : 'applications'}`,
-                                ...settingsModulesParts(settingsToShow.map((mod) => mod.id)),
+                                ...settingsModulesParts(capturedSettingIds),
                               ])} were captured.
                             </p>
                             <p className="text-sm font-medium mt-4">

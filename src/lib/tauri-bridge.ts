@@ -21,6 +21,7 @@ import { httpInvoke, httpListen } from './http-bridge';
 // Commands that have safe web fallbacks (used in web-only E2E tests)
 const WEB_FALLBACK_COMMANDS: Record<string, () => any> = {
   'ensure_dir': () => null,
+  'full_folder_path_problem': () => null,
   'check_file_exists': () => null,
   'read_dir': () => [],
   'list_manifest_files': () => [],
@@ -206,6 +207,16 @@ export async function openFolder(path: string): Promise<{ ok: boolean; reason?: 
     console.error('Failed to open folder:', err);
     throw err;
   }
+}
+
+/**
+ * Opens a web link or a folder in the system handler. The shell plugin's `open`
+ * started the handler with the app's own environment, which breaks from an
+ * AppImage, so the Rust command starts it clean. It refuses any target that is
+ * not an http(s) link or an existing folder.
+ */
+export async function openExternal(target: string): Promise<void> {
+  await safeInvoke('open_external', { target });
 }
 
 export const invoke = safeInvoke;

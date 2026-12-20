@@ -48,6 +48,17 @@ export class ScheduleCommandError extends Error {
   }
 }
 
+/**
+ * What a person reads when a schedule command is refused: the engine's own
+ * message first, then what to do about it. Showing only the remedy left out why
+ * the engine refused, for instance a schedule registered from a mounted AppImage.
+ */
+export function scheduleErrorText(err: unknown): string {
+  if (!(err instanceof ScheduleCommandError)) return err instanceof Error ? err.message : String(err);
+  const remedy = err.remediation && !err.message.includes(err.remediation) ? err.remediation : '';
+  return [err.message, remedy].filter(Boolean).join(' ');
+}
+
 /** Run a one-shot `schedule` subcommand and return typed `data`. */
 async function runScheduleOnce<T>(
   settings: AppSettings,
@@ -227,6 +238,27 @@ export function engineSupportsSchedule(
   caps: EndstateCapabilitiesData | null | undefined,
 ): boolean {
   return caps?.features?.schedule?.supported === true;
+}
+
+/** Why the engine cannot register the schedule on this computer. */
+export interface ScheduleRegistrationBlock {
+  /** The engine's stable reason code, for example `EPHEMERAL_EXECUTABLE`. */
+  reason: string;
+  /** The engine's remedy, when it sends one. */
+  remedy?: string;
+}
+
+/**
+ * Set when the engine says it cannot register the schedule here, so the screen
+ * can say so before the person turns checks on. An engine that sends no
+ * `registration` block is not blocked: that is what older engines do.
+ */
+export function scheduleRegistrationBlock(
+  caps: EndstateCapabilitiesData | null | undefined,
+): ScheduleRegistrationBlock | null {
+  const registration = caps?.features?.schedule?.registration;
+  if (registration?.supported !== false) return null;
+  return { reason: registration.reason ?? 'UNKNOWN', remedy: registration.remedy ?? registration.detail };
 }
 
 /**

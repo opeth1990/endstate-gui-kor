@@ -1,4 +1,6 @@
 import { StorageLocation } from './components/app/settings/storage-location';
+import { UpdatesCard } from './components/app/settings/updates-card';
+import { HostOsContext, hostOsFromCapabilities, isUnixHost } from './lib/host-os';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -31,7 +33,7 @@ import { runEngineStreaming } from './lib/engine';
 import { LogBuffer } from './log-buffer';
 import { StreamingLineBuffer, reconcileLiveActivity, itemEventToAppEvent, getPhaseAwareStatusForEvent, buildOnlyFlagValue, formatRestoreCounts, isUnknownApplyOutcome, type AppEvent, type UiPhase } from './lib/apply-utils';
 import { restoreEventToAppEvent, artifactEventToAppEvent, countRestoreOutcomes, type RestoreRowContext } from './lib/restore-activity';
-import { engineSupportsApplyOnly, engineSupportsApplyRestoreTarget, engineSupportsCommandFlag } from './lib/apply-capabilities';
+import { engineSupportsApplyOnly, engineSupportsApplyRestoreTarget, engineSupportsCommandFlag, undoPreviewBlock } from './lib/apply-capabilities';
 import { savedDestinationChoices, supportsDestinationChoices } from './lib/destination-choices';
 import { joinLocalPath, withLocalFileName } from './lib/local-path';
 import {
@@ -53,7 +55,7 @@ import { loadLastRunForCommand, migrateLegacyLastRun, type LastRunData } from '.
 import { loadLifecycleState, recordLifecycleEvent, formatRelativeTime, type LifecycleState, type LifecycleEvent } from './lib/lifecycle-state';
 import { loadSidebarVisible, saveSidebarVisible } from './lib/ui-mode';
 import { IntentLanding, NativeProfileDropFeedback, SaveFlow, SetupFlow } from './components/app/intent';
-import { getProfilesDirectory, ensureDirectory, isTauriRuntime, openFolder, invoke, listen } from './lib/tauri-bridge';
+import { getProfilesDirectory, ensureDirectory, isTauriRuntime, openExternal, openFolder, invoke, listen } from './lib/tauri-bridge';
 import { runEndstateOnce, getErrorMessage, buildEngineCommand } from './lib/engine-exec';
 import { inspectProfileContents } from './lib/profile-contents';
 import { shouldDeleteCaptureArtifact } from './lib/capture-artifact-lifecycle';
@@ -78,7 +80,7 @@ import { cn } from './lib/utils';
 import { useMicroFeedback } from './lib/micro-feedback';
 import { InlineFeedbackPopover } from './components/ui/inline-feedback-popover';
 import { copyText } from './lib/clipboard';
-import { UpdatePrompt, runUpdateCheck } from './components/UpdatePrompt';
+import { UpdatePrompt } from './components/UpdatePrompt';
 import { AuthPane } from './components/app/auth/auth-pane';
 import {
   INITIAL_AUTH_SESSION_TRUTH,
@@ -109,7 +111,6 @@ import { AutoBackupSetting } from './components/app/settings/auto-backup-setting
 import { ContinuousProtectionSetting } from './components/app/settings/continuous-protection-setting';
 import { runAutoBackup } from './lib/auto-backup';
 import { autoBackupAvailable, endstateCloudAvailable, engineSupportsIfChanged, engineSupportsRename, hasManagedCloudAccountEvidence, normalizeIssuerUrl } from './lib/backup-capabilities';
-import { open as openExternal } from '@tauri-apps/plugin-shell';
 import {
   scheduleEnable,
   scheduleDisable,
@@ -122,7 +123,10 @@ import {
   driftStateFromStatus,
   resolveScheduleBaselinePath,
   scheduleBaselineSupported,
+  scheduleRegistrationBlock,
+  type ScheduleRegistrationBlock,
   ScheduleCommandError,
+  scheduleErrorText,
   ScheduleStatusSequencer,
 } from './lib/schedule-bridge';
 import {
@@ -295,6 +299,7 @@ function AppContent() {
   const [cloudInvitationAvailable, setCloudInvitationAvailable] = useState(false);
   const cloudInvitationAvailableRef = useRef(false);
   const [backupStatusData, setBackupStatusData] = useState<BackupStatusData | null>(null);
+  const hostOs = hostOsFromCapabilities(state.capabilities?.data?.platform?.os);
   const advertisedProviderKind = state.capabilities?.data?.features?.hostedBackup?.providerKind;
   const backupProviderKind = advertisedProviderKind === 'endstate-cloud' || advertisedProviderKind === 'self-hosted'
     ? advertisedProviderKind
@@ -437,6 +442,7 @@ function AppContent() {
   const [scheduleAutoPushCapable, setScheduleAutoPushCapable] = useState(false);
   const [scheduleBackupIdCapable, setScheduleBackupIdCapable] = useState(false);
   const [scheduleBundleManifestCapable, setScheduleBundleManifestCapable] = useState(false);
+  const [scheduleRegistrationBlocked, setScheduleRegistrationBlocked] = useState<ScheduleRegistrationBlock | null>(null);
   const [scheduleStatusData, setScheduleStatusData] = useState<ScheduleStatusData | null>(null);
   const scheduleStatusSequencerRef = useRef(new ScheduleStatusSequencer());
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -1021,7 +1027,10 @@ function AppContent() {
   // a drop (see ./lib/opened-profile-files):
   //   cold start — Rust parked argv before this webview existed; drain it once.
   //   warm start — the single-instance plugin focused us and emitted the argv.
-  const openedFilesHandler = createOpenedFilesHandler(profileImportDependencies);
+  const openedFilesHandler = createOpenedFilesHandler({
+    ...profileImportDependencies,
+    onUnsupportedFiles: showUnsupportedProfileFiles,
+  });
   const openedFilesHandlerRef = useRef(openedFilesHandler);
   openedFilesHandlerRef.current = openedFilesHandler;
 
@@ -1468,6 +1477,13 @@ function AppContent() {
         message: 'No saved capture to verify against. Save this computer first.',
       });
     }
+    if (scheduleRegistrationBlocked) {
+      throw new ScheduleCommandError({
+        code: 'NOT_SUPPORTED',
+        message: 'This engine cannot register scheduled checks on this computer.',
+        remediation: scheduleRegistrationBlocked.remedy,
+      });
+    }
     if (!scheduleBaselineSupported(manifest, scheduleBundleManifestCapable)) {
       throw new ScheduleCommandError({
         code: 'BUNDLE_MANIFEST_UNSUPPORTED',
@@ -1542,13 +1558,7 @@ function AppContent() {
       }
       await refreshScheduleStatus();
     } catch (err) {
-      const msg =
-        err instanceof ScheduleCommandError
-          ? err.remediation ?? err.message
-          : err instanceof Error
-            ? err.message
-            : String(err);
-      showToast(`Could not ${enabled ? 'turn on' : 'turn off'} scheduled setup checks — ${msg}`, 'error');
+      showToast(`Could not ${enabled ? 'turn on' : 'turn off'} scheduled setup checks — ${scheduleErrorText(err)}`, 'error');
     } finally {
       setScheduleBusy(false);
     }
@@ -1579,8 +1589,7 @@ function AppContent() {
       }
       await refreshScheduleStatus();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      showToast(`Could not update scheduled setup check time — ${msg}`, 'error');
+      showToast(`Could not update scheduled setup check time — ${scheduleErrorText(err)}`, 'error');
     } finally {
       setScheduleBusy(false);
     }
@@ -1611,8 +1620,7 @@ function AppContent() {
       }
       await refreshScheduleStatus();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      showToast(`Could not update scheduled setup check upload setting — ${msg}`, 'error');
+      showToast(`Could not update scheduled setup check upload setting — ${scheduleErrorText(err)}`, 'error');
     } finally {
       setScheduleBusy(false);
     }
@@ -1850,6 +1858,8 @@ function AppContent() {
       const schedAutoPushCapable = engineSupportsScheduleAutoPush(capResult.envelope.data);
       const schedBackupIdCapable = engineSupportsScheduleBackupId(capResult.envelope.data);
       const schedBundleManifestCapable = engineSupportsScheduleBundleManifest(capResult.envelope.data);
+      const schedRegistrationBlock = scheduleRegistrationBlock(capResult.envelope.data);
+      setScheduleRegistrationBlocked(schedRegistrationBlock);
       setScheduleSupported(schedSupported);
       setScheduleAutoPushCapable(schedAutoPushCapable);
       setScheduleBackupIdCapable(schedBackupIdCapable);
@@ -1864,6 +1874,7 @@ function AppContent() {
           const manifest = schedStatus.manifest || settings.scheduleManifestPath || undefined;
           if (
             settings.scheduleEnabled &&
+            !schedRegistrationBlock &&
             manifest &&
             scheduleBaselineSupported(manifest, schedBundleManifestCapable)
           ) {
@@ -3378,7 +3389,12 @@ function AppContent() {
                   setOverviewRunningAction(null);
                 }
               }}
-              onUndoDryRun={() => runEndstateOnce<EndstateEnvelope<EndstateRevertData>>(settings, 'revert', ['--dry-run'])}
+              onUndoDryRun={async () => {
+                // An engine without the flag runs the real revert for this call.
+                const blocked = undoPreviewBlock(state.capabilities?.data);
+                if (blocked) throw new Error(blocked);
+                return runEndstateOnce<EndstateEnvelope<EndstateRevertData>>(settings, 'revert', ['--dry-run']);
+              }}
               onUndoExecute={() => runEndstateOnce<EndstateEnvelope<EndstateRevertData>>(settings, 'revert', [])}
               onVerifyRun={async (profile, choicesPath, onlyAppIds, restoredModules) => {
                 const args = ['--profile', profile.path];
@@ -3410,7 +3426,7 @@ function AppContent() {
               }}
               // Run undo has only run against the engine's Linux and macOS lanes
               // (describe-cross-os-setup task 2.5), so it needs a known non-Windows engine host.
-              onRollbackRun={['linux', 'darwin'].includes(state.capabilities?.data?.platform?.os ?? '') ? async (runId, dryRun) => {
+              onRollbackRun={isUnixHost(hostOs) ? async (runId, dryRun) => {
                 setIsRunning(true);
                 try {
                   return await runEndstateOnce<EndstateEnvelope<EndstateRollbackData>>(
@@ -4404,6 +4420,7 @@ function AppContent() {
                       })
                     }
                     manifestAvailable={!!settings.scheduleManifestPath}
+                    registrationBlock={scheduleRegistrationBlocked}
                     busy={scheduleBusy}
                     uploadUncertainArtifactSha256={
                       scheduleDrift.kind === 'upload-uncertain'
@@ -4423,28 +4440,7 @@ function AppContent() {
               </Card>
             )}
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Updates</CardTitle>
-                <CardDescription>
-                  Endstate checks for updates automatically on launch. You can also check manually.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button
-                  variant="secondary"
-                  onClick={() => { void runUpdateCheck({ manual: true }); }}
-                  disabled={!isTauriRuntime()}
-                >
-                  Check for updates
-                </Button>
-                {!isTauriRuntime() && (
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Updates are only available in the desktop app.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+            <UpdatesCard />
 
           </div>
         );
@@ -4472,7 +4468,7 @@ function AppContent() {
   };
 
   return (
-    <>
+    <HostOsContext.Provider value={hostOs}>
       <AppShell
         currentPage={currentPage}
         onNavigate={handleNavigate}
@@ -4834,7 +4830,7 @@ function AppContent() {
         onRetry={() => void retryClaimSessionCheck()}
       />
 
-    </>
+    </HostOsContext.Provider>
   );
 }
 
