@@ -17,9 +17,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// Keep the legacy Windows filename for existing installations.
+// Keep the legacy Windows filename for existing installations. The names sit outside the
+// per-platform constants below so a test on any host checks them against tauri.conf.json.
+#[cfg(any(windows, test))]
+const WINDOWS_X64_SIDECARS: &[&str] = &["endstate-x86_64-pc-windows-msvc.exe", "endstate.exe"];
 #[cfg(all(windows, target_arch = "x86_64"))]
-const SIDECAR_CANDIDATES: &[&str] = &["endstate-x86_64-pc-windows-msvc.exe", "endstate.exe"];
+const SIDECAR_CANDIDATES: &[&str] = WINDOWS_X64_SIDECARS;
 #[cfg(all(windows, not(target_arch = "x86_64")))]
 const SIDECAR_CANDIDATES: &[&str] = &["endstate.exe"];
 // A deb installs its sidecar into /usr/bin, where `endstate` would shadow a CLI
@@ -275,11 +278,6 @@ pub fn is_run_active(run_state: &SharedRunState) -> bool {
     run_state.lock().run_id.is_some()
 }
 
-/// Get the current run ID if a run is active.
-pub fn get_current_run_id(run_state: &SharedRunState) -> Option<String> {
-    run_state.lock().run_id.clone()
-}
-
 /// Set cancellation + kill the active child, returning whether a run was active.
 /// Tauri-free (the app crate's `cancel_engine` adds Tauri event emission on top).
 pub fn request_cancel(run_state: &SharedRunState) -> Result<Option<String>, EngineError> {
@@ -384,7 +382,6 @@ mod tests {
         let h = std::thread::spawn(move || {
             for _ in 0..50 {
                 let _ = is_run_active(&c);
-                let _ = get_current_run_id(&c);
             }
         });
         for _ in 0..50 {
@@ -401,6 +398,21 @@ mod tests {
             serde_json::from_str(include_str!("../../tauri.linux.conf.json")).unwrap();
         let staged = format!("binaries/{}", SIDECAR_CANDIDATES[0]);
         assert_eq!(config["bundle"]["externalBin"], serde_json::json!([staged]));
+    }
+
+    // The same guard for Windows: Tauri stages `<externalBin>-<target triple>.exe` and installs it as `<externalBin>.exe`.
+    #[test]
+    fn the_windows_sidecar_names_are_the_ones_tauri_stages_and_installs() {
+        let config: Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let entry = config["bundle"]["externalBin"][0].as_str().unwrap();
+        let name = entry.rsplit('/').next().unwrap();
+        assert_eq!(
+            WINDOWS_X64_SIDECARS,
+            [
+                format!("{name}-x86_64-pc-windows-msvc.exe"),
+                format!("{name}.exe")
+            ]
+        );
     }
 
     #[cfg(unix)]

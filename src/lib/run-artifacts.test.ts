@@ -1,0 +1,84 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { loadRunSummaries, runCountLabel, runKindLabel } from './run-artifacts';
+
+vi.mock('./tauri-bridge', () => ({
+  invoke: vi.fn(),
+  isTauriRuntime: vi.fn(() => true),
+}));
+
+import { invoke } from './tauri-bridge';
+const mockInvoke = vi.mocked(invoke);
+
+const DIR = '/profiles';
+
+function summary(n: number) {
+  const runId = `2026-01-01T00-${String(n).padStart(2, '0')}-00_r${n}`;
+  return {
+    runId,
+    command: 'apply',
+    mode: 'apply',
+    timestamp: `2026-01-01T00:${String(n).padStart(2, '0')}:00.000Z`,
+    outcome: 'success',
+  };
+}
+
+/** The host's `list_saved_runs` reply for `count` saved runs: newest first, at most `limit` listed. */
+function hostListsRuns(count: number, limit: number, listed: number = count) {
+  mockInvoke.mockImplementation(async (cmd: string) => {
+    if (cmd !== 'list_saved_runs') throw new Error(`the host has no command ${cmd}`);
+    const newest = Array.from({ length: Math.min(listed, limit) }, (_, i) => summary(count - i));
+    return { runs: newest.map((entry) => ({ runId: entry.runId, summary: entry })), total: count };
+  });
+}
+
+describe('loadRunSummaries', () => {
+  beforeEach(() => {
+    mockInvoke.mockReset();
+  });
+
+  it('asks the host once, by the name and shape the host defines', async () => {
+    hostListsRuns(3, 5);
+    await loadRunSummaries(DIR, 5);
+    expect(mockInvoke.mock.calls).toEqual([
+      ['list_saved_runs', { runsDirectory: '/profiles/Runs', summaryFile: 'summary.json', limit: 5 }],
+    ]);
+  });
+
+  it('returns the newest runs first and the number of saved runs behind them', async () => {
+    hostListsRuns(9, 5);
+    const { runs, total } = await loadRunSummaries(DIR, 5);
+    expect(total).toBe(9);
+    expect(runs.map((run) => run.summary.runId.split('_')[1])).toEqual(['r9', 'r8', 'r7', 'r6', 'r5']);
+    expect(runs[0].bundle.summaryPath).toBe('/profiles/Runs/2026-01-01T00-09-00_r9/summary.json');
+  });
+
+  it('counts a summary that does not match the schema without listing it', async () => {
+    mockInvoke.mockResolvedValue({
+      runs: [{ runId: '2026-01-01T00-02-00_r2', summary: { runId: 'x' } }, { runId: summary(1).runId, summary: summary(1) }],
+      total: 2,
+    });
+    const { runs, total } = await loadRunSummaries(DIR, 5);
+    expect([runs.length, total]).toEqual([1, 2]);
+  });
+
+  it('refuses to report an unreadable Runs folder as no runs', async () => {
+    mockInvoke.mockRejectedValue(new Error('Failed to read the saved runs: permission denied'));
+    await expect(loadRunSummaries(DIR, 5)).rejects.toThrow('permission denied');
+  });
+});
+
+describe('runCountLabel', () => {
+  it('names the kinds of run it counts, since checks and undos save no run folder', () => {
+    expect(runCountLabel(9, 9)).toBe('Captures, previews and setups · 9 runs');
+    expect(runCountLabel(1, 1)).toBe('Captures, previews and setups · 1 run');
+    expect(runCountLabel(50, 60)).toBe('Showing 50 of 60 captures, previews and setups');
+  });
+});
+
+describe('runKindLabel', () => {
+  it('words each saved kind as the setup and capture screens do', () => {
+    expect(runKindLabel('capture')).toBe('Capture');
+    expect(runKindLabel('preview')).toBe('Preview');
+    expect(runKindLabel('apply')).toBe('Setup');
+  });
+});

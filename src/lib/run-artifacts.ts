@@ -68,12 +68,15 @@ export function getRunsDirectory(profilesDirectory: string): string {
   return joinLocalPath(profilesDirectory, 'Runs');
 }
 
+/** The summary file inside a run folder. The host reads it by this name, so the layout lives here. */
+const RUN_SUMMARY_FILE = 'summary.json';
+
 function runBundlePaths(runsDirectory: string, runId: string): RunBundle {
   const directory = joinLocalPath(runsDirectory, runId);
   return {
     runId,
     directory,
-    summaryPath: joinLocalPath(directory, 'summary.json'),
+    summaryPath: joinLocalPath(directory, RUN_SUMMARY_FILE),
     diagnosticsPath: joinLocalPath(directory, 'diagnostics.txt'),
     logPath: joinLocalPath(directory, 'engine.log'),
     eventsPath: joinLocalPath(directory, 'events.jsonl'),
@@ -192,109 +195,67 @@ export async function writeLog(
   }
 }
 
-/** Append an event to events.jsonl */
-export async function appendEvent(
-  bundle: RunBundle,
-  event: unknown
-): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+/** How many saved runs one read lists: the host opens one summary file per run. */
+const RECENT_RUNS_LIMIT = 50;
 
-  try {
-    const line = JSON.stringify(event) + '\n';
-    await invoke('append_text_file', { path: bundle.eventsPath, content: line });
-    return true;
-  } catch (err) {
-    // append_text_file may not exist - fall back to silent failure
-    console.debug('[run-artifacts] Failed to append event:', err);
-    return false;
-  }
+export interface SavedRuns {
+  /** The newest saved runs that could be read, newest first. */
+  runs: Array<{ bundle: RunBundle; summary: RunSummary }>;
+  /** Run folders saved on disk, including any beyond the limit or without a readable summary. */
+  total: number;
 }
 
-/** Read a run summary from disk */
-export async function readRunSummary(summaryPath: string): Promise<RunSummary | null> {
-  if (!isTauriRuntime()) return null;
-
-  try {
-    const content = await invoke<string>('read_text_file', { path: summaryPath });
-    const parsed = JSON.parse(content);
-    const validation = RunSummarySchema.safeParse(parsed);
-    
-    if (validation.success) {
-      return validation.data;
-    }
-    console.warn('[run-artifacts] Invalid summary file:', validation.error);
-    return null;
-  } catch (err) {
-    console.debug('[run-artifacts] Failed to read summary:', err);
-    return null;
-  }
+/** What the host's `list_saved_runs` command returns. */
+interface SavedRunsReply {
+  runs: Array<{ runId: string; summary: unknown }>;
+  total: number;
 }
 
-/** Check if a file exists */
-export async function fileExists(path: string): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
-
-  try {
-    return await invoke<boolean>('check_file_exists', { path });
-  } catch {
-    return false;
-  }
-}
-
-/** List all run bundles in the Runs directory */
-export async function listRunBundles(profilesDirectory: string): Promise<RunBundle[]> {
-  if (!isTauriRuntime()) return [];
+/**
+ * Read the newest saved runs through the host's `list_saved_runs` command. A Runs folder that
+ * cannot be read throws, so the caller can show that instead of "no runs".
+ */
+export async function loadRunSummaries(
+  profilesDirectory: string,
+  limit: number = RECENT_RUNS_LIMIT
+): Promise<SavedRuns> {
+  if (!isTauriRuntime()) return { runs: [], total: 0 };
 
   const runsDir = getRunsDirectory(profilesDirectory);
-  
-  try {
-    const exists = await invoke<boolean>('check_file_exists', { path: runsDir });
-    if (!exists) return [];
+  const reply = await invoke<SavedRunsReply>('list_saved_runs', {
+    runsDirectory: runsDir,
+    summaryFile: RUN_SUMMARY_FILE,
+    limit,
+  });
 
-    const entries = await invoke<string[]>('read_dir', { path: runsDir });
-    const bundles: RunBundle[] = [];
-
-    for (const entry of entries) {
-      // Each entry should be a runId directory
-      const runId = entry.split(/[\\/]/).pop() || '';
-      if (!runId) continue;
-
-      const bundle = runBundlePaths(runsDir, runId);
-      
-      // Only include if summary.json exists
-      const hasSummary = await invoke<boolean>('check_file_exists', { path: bundle.summaryPath });
-      if (hasSummary) {
-        bundles.push(bundle);
-      }
-    }
-
-    return bundles;
-  } catch (err) {
-    console.error('[run-artifacts] Failed to list run bundles:', err);
-    return [];
+  const runs: SavedRuns['runs'] = [];
+  for (const { runId, summary } of reply.runs) {
+    const parsed = RunSummarySchema.safeParse(summary);
+    if (parsed.success) runs.push({ bundle: runBundlePaths(runsDir, runId), summary: parsed.data });
+    else console.warn('[run-artifacts] Invalid summary file:', runId);
   }
+  runs.sort((a, b) => new Date(b.summary.timestamp).getTime() - new Date(a.summary.timestamp).getTime());
+
+  return { runs, total: reply.total };
 }
 
-/** Load run summaries from all bundles */
-export async function loadRunSummaries(
-  profilesDirectory: string
-): Promise<Array<{ bundle: RunBundle; summary: RunSummary }>> {
-  const bundles = await listRunBundles(profilesDirectory);
-  const results: Array<{ bundle: RunBundle; summary: RunSummary }> = [];
+/** The kinds that save a run folder. Checks and undos save none, so a count names its kinds. */
+const SAVED_RUN_KINDS = 'captures, previews and setups';
 
-  for (const bundle of bundles) {
-    const summary = await readRunSummary(bundle.summaryPath);
-    if (summary) {
-      results.push({ bundle, summary });
-    }
+/** What a run list says it holds: all of the saved runs of those kinds, or a part of them. */
+export function runCountLabel(shown: number, total: number): string {
+  if (shown < total) return `Showing ${shown} of ${total} ${SAVED_RUN_KINDS}`;
+  return `${SAVED_RUN_KINDS.charAt(0).toUpperCase()}${SAVED_RUN_KINDS.slice(1)} · ${total} ${total === 1 ? 'run' : 'runs'}`;
+}
+
+/** A saved run's kind in the words of the capture and setup screens ("apply" is the engine's word). */
+export function runKindLabel(mode: RunSummary['mode']): string {
+  switch (mode) {
+    case 'capture': return 'Capture';
+    case 'preview': return 'Preview';
+    case 'apply': return 'Setup';
+    case 'verify': return 'Check';
   }
-
-  // Sort by timestamp descending (newest first)
-  results.sort((a, b) => 
-    new Date(b.summary.timestamp).getTime() - new Date(a.summary.timestamp).getTime()
-  );
-
-  return results;
 }
 
 /** Generate diagnostics text for a run */

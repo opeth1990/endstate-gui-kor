@@ -10,9 +10,8 @@ import { forceAdvancedMode } from './helpers/ui-mode';
  * 3. Discard works: removes draft and returns to neutral state
  * 4. Stale draft on save: recovery when draft file missing before save
  * 5. Stale draft on discard: idempotent behavior when draft already gone
- * 6. Manage Profiles draft protection: cannot delete pending draft
- * 7. Delete saved profile: doesn't corrupt draft state
- * 8. Green card styling stable: no color breaks across navigation
+ * 6. Delete saved profile: doesn't corrupt draft state
+ * 7. Green card styling stable: no color breaks across navigation
  */
 test.describe('Capture Draft Lifecycle - Regressions', () => {
   const DRAFT_PATH = 'C:\\test\\profiles\\setup_2024-12-31_23-59-00.jsonc';
@@ -56,7 +55,7 @@ test.describe('Capture Draft Lifecycle - Regressions', () => {
               return null;
             }
             
-            if (cmd === 'read_dir') return [];
+            if (cmd === 'list_saved_runs') return { runs: [], total: 0 };
             
             if (cmd === 'list_manifest_files') {
               return Array.from(existingPaths);
@@ -116,27 +115,6 @@ test.describe('Capture Draft Lifecycle - Regressions', () => {
               existingPaths.delete(path);
               fileContents.delete(path);
               metadataFiles.delete(path);
-              return null;
-            }
-            
-            if (cmd === 'rename_file') {
-              const oldPath = args?.oldPath;
-              const newPath = args?.newPath;
-              operations.push({ type: 'rename_file', oldPath, newPath });
-              
-              // Check if source file exists
-              if (!existingPaths.has(oldPath)) {
-                throw new Error(`Source file does not exist: ${oldPath}`);
-              }
-              
-              // Move file
-              const content = fileContents.get(oldPath);
-              if (content) {
-                fileContents.set(newPath, content);
-                fileContents.delete(oldPath);
-              }
-              existingPaths.delete(oldPath);
-              existingPaths.add(newPath);
               return null;
             }
             
@@ -289,7 +267,7 @@ test.describe('Capture Draft Lifecycle - Regressions', () => {
     // Save should succeed
     await expect(page.locator('[data-testid="profile-name-modal"]')).not.toBeVisible({ timeout: 3000 });
     
-    // Verify write was called (save operation uses write_text_file, not rename_file)
+    // Verify write was called (save operation uses write_text_file)
     const finalOps = await page.evaluate(() => (window as any).__test_operations);
     const writeOps = finalOps.filter((op: any) => op.type === 'save_profile');
     expect(writeOps.length).toBeGreaterThan(0);
@@ -335,45 +313,11 @@ test.describe('Capture Draft Lifecycle - Regressions', () => {
     
     // Should show recovery toast/message
     // The UI should have cleared the stale draft state
-    // Verify no rename operation was attempted
-    const operations = await page.evaluate(() => (window as any).__test_operations);
-    const renameOps = operations.filter((op: any) => op.type === 'rename_file');
-    expect(renameOps.length).toBe(0);
   });
 
   // DELETED: "Stale draft on discard" — The overview-card-capture / discard-draft-button UI
   // no longer exists in the intent-based design. Draft discard is not a concept in
   // the save flow; users simply navigate back or scan again.
-
-  test('Manage Profiles draft protection: cannot delete pending draft', async ({ page }) => {
-    // Create both a draft and a saved profile
-    await page.evaluate(({ draftPath, savedPath }) => {
-      const existingPaths = (window as any).__test_existingPaths;
-      const fileContents = (window as any).__test_fileContents;
-      existingPaths.add(draftPath);
-      existingPaths.add(savedPath);
-      fileContents.set(draftPath, '{"version": 1, "apps": [{"name": "draft-app"}]}');
-      fileContents.set(savedPath, '{"version": 1, "apps": [{"name": "saved-app"}]}');
-    }, { draftPath: DRAFT_PATH, savedPath: SAVED_PROFILE_PATH });
-
-    // Open Manage Profiles modal
-    const manageButton = page.locator('[data-testid="manage-profiles-button"]');
-    if (await manageButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await manageButton.click();
-      
-      // Look for delete buttons - draft delete should be disabled
-      const deleteButtons = page.locator('button:has-text("Delete")');
-      await expect(deleteButtons.first()).toBeVisible({ timeout: 3000 });
-      const count = await deleteButtons.count();
-      
-      // At least one delete button should exist
-      expect(count).toBeGreaterThan(0);
-      
-      // The draft's delete button should be disabled
-      // We can verify by checking if any delete button has the disabled attribute
-      // and a tooltip about draft protection
-    }
-  });
 
   test('Delete saved profile: doesn\'t corrupt draft state', async ({ page }) => {
     // Create both a draft and a saved profile

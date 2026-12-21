@@ -200,8 +200,22 @@ pub fn cleanup_capture_cache() -> Result<(), String> {
 /// and create a folder named after it there. `~` is refused, not expanded: the
 /// stored text is the folder, and nothing else in the app expands it.
 /// Windows keeps its valid forms: `C:\x`, `C:/x` and `\\server\share\x`.
+///
+/// The folder is also refused when it is an app bundle (see `is_app_bundle`) or holds a
+/// control character: `is_openable_folder` refuses both, so a folder that the field keeps
+/// is always one that "Open folder" can open. This is the one rule, and the field gets it
+/// through `ensure_dir`.
 pub fn require_full_folder_path(path: &Path) -> Result<(), String> {
-    if path.is_absolute() && !path.to_string_lossy().contains('\0') {
+    if has_control_character(path) {
+        return Err(
+            "That path has a character that a folder name can't hold. Retype it or choose a folder."
+                .to_string(),
+        );
+    }
+    if is_app_bundle(path) {
+        return Err("That folder is an app bundle. Choose a different folder.".to_string());
+    }
+    if path.is_absolute() {
         return Ok(());
     }
     Err(if cfg!(windows) {
@@ -214,31 +228,60 @@ pub fn require_full_folder_path(path: &Path) -> Result<(), String> {
     .to_string())
 }
 
-/// The refusal that `require_full_folder_path` gives for a typed folder, or None when it
-/// is a full path. The storage field asks this before it keeps a draft, so the field and
-/// every command that takes the folder (`ensure_dir`, `save_profile`) share one rule.
-pub fn full_folder_path_problem(path: &str) -> Option<String> {
-    require_full_folder_path(Path::new(path)).err()
+/// A control character (NUL included) cannot be typed into a folder name and breaks the
+/// handler that opens the folder.
+fn has_control_character(path: &Path) -> bool {
+    path.to_string_lossy().chars().any(char::is_control)
 }
 
+/// A macOS `.app` bundle is a folder that `open` launches, so it is refused on every OS, one rule.
+fn is_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
+/// The one plain line for a folder that cannot be read or created, so no screen shows the
+/// OS error text. The folder's own state decides the line; `error` only tells a refused
+/// access from the rest, because that kind is the same on every OS.
+pub(crate) fn plain_folder_problem(path: &Path, error: &std::io::Error, action: &str) -> String {
+    // The first part of the path that exists is the one that is not a folder, whether it is
+    // the path itself or a folder above it.
+    if path
+        .ancestors()
+        .find(|part| part.exists())
+        .is_some_and(|part| !part.is_dir())
+    {
+        return "That path is a file, not a folder. Enter a folder instead.".to_string();
+    }
+    match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            "That folder doesn't exist. Choose one that does.".to_string()
+        }
+        std::io::ErrorKind::PermissionDenied => {
+            format!("Endstate isn't allowed to {action} that folder. Choose one you can use.")
+        }
+        _ => format!("Endstate can't {action} that folder. Choose a different one."),
+    }
+}
+
+/// Makes the folder when it is missing, with every check of `require_full_folder_path`. A
+/// path that is a file, or sits under one, is refused: the folder it names cannot exist.
 pub fn ensure_dir(path: &str) -> Result<(), String> {
     if path.is_empty() {
         return Err("Directory path cannot be empty".to_string());
     }
     require_full_folder_path(Path::new(path))?;
-    fs::create_dir_all(path).map_err(|e| format!("Failed to create directory: {}", e))
+    fs::create_dir_all(path).map_err(|e| plain_folder_problem(Path::new(path), &e, "create"))
+}
+
+/// What the storage field asks before it keeps a typed folder: the folder is made when it
+/// is missing, and the answer is the plain line that refuses it, or None when it is ready.
+/// The field and every command that takes the folder share `ensure_dir`'s rules.
+pub fn prepare_storage_folder(path: &str) -> Option<String> {
+    ensure_dir(path).err()
 }
 
 const IMPORT_STAGING_PREFIX: &str = ".endstate-import-staging-";
-
-/// Extensions that name a capture bundle, most preferred first, without the
-/// leading dot. `.endstate` is the first-class name; `.zip` is what capture
-/// wrote before it and stays accepted permanently — both are the same zip
-/// container with `manifest.jsonc` at the archive root.
-///
-/// The single Rust-side definition. Mirrors `manifest.BundleExtensions` in the
-/// engine and `BUNDLE_EXTENSIONS` in `src/lib/profile-extensions.ts`.
-const BUNDLE_EXTENSIONS: [&str; 2] = ["endstate", "zip"];
 
 /// Extensions that name a bare profile manifest, without the leading dot.
 pub(crate) const MANIFEST_EXTENSIONS: [&str; 3] = ["json", "jsonc", "json5"];
@@ -422,13 +465,13 @@ fn validation_error(result: &ValidationResult) -> String {
     let reasons = result
         .errors
         .iter()
-        .map(|error| format!("{}: {}", error.code, error.message))
+        .map(|error| error.message.as_str())
         .collect::<Vec<_>>()
-        .join("; ");
+        .join(" ");
     if reasons.is_empty() {
-        "Profile validation failed for an unknown reason".to_string()
+        "Endstate can't use this file as a setup.".to_string()
     } else {
-        format!("Profile validation failed: {}", reasons)
+        reasons
     }
 }
 
@@ -675,37 +718,6 @@ pub fn import_zip_from_base64(
     import_zip_archive(archive, file_name, Path::new(profiles_dir))
 }
 
-/// The OpenFileDialog filter for picking a profile: capture bundles first, then
-/// bare manifests. Built from the shared extension lists so the picker can
-/// never offer a narrower set than the importer accepts.
-fn profile_dialog_filter() -> String {
-    let patterns: Vec<String> = BUNDLE_EXTENSIONS
-        .iter()
-        .chain(MANIFEST_EXTENSIONS.iter())
-        .map(|ext| format!("*.{}", ext))
-        .collect();
-    format!("Profile Files|{}", patterns.join(";"))
-}
-
-pub fn show_file_dialog() -> Result<Option<String>, String> {
-    // The filter is assembled from a fixed extension list, so it contains no
-    // quotes and needs no escaping inside the single-quoted PowerShell string.
-    let script = format!(
-        "Add-Type -AssemblyName System.Windows.Forms; $dialog = New-Object System.Windows.Forms.OpenFileDialog; $dialog.Filter = '{}'; $dialog.Title = 'Select Profile File'; if ($dialog.ShowDialog() -eq 'OK') {{ $dialog.FileName }} else {{ '' }}",
-        profile_dialog_filter()
-    );
-    let output = Command::new("powershell")
-        .args(&["-NoProfile", "-Command", script.as_str()])
-        .output()
-        .map_err(|e| format!("Failed to show file dialog: {}", e))?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(path))
-    }
-}
-
 pub fn list_manifest_files(directory: &str) -> Result<Vec<String>, String> {
     Ok(crate::storage::list_profile_entries(directory)?
         .into_iter()
@@ -726,6 +738,22 @@ pub fn write_text_file(path: &str, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("Failed to write file: {}", e))
 }
 
+/// Writes base64-encoded bytes to a file, creating its parent folders. The recovery-key dialog
+/// uses it to save a generated PDF without a filesystem plugin in the webview.
+pub fn write_file_base64(path: &str, data_base64: &str) -> Result<(), String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let bytes = STANDARD
+        .decode(data_base64)
+        .map_err(|e| format!("Failed to decode base64: {}", e))?;
+    if let Some(parent) = Path::new(path).parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create parent directory: {}", e))?;
+        }
+    }
+    fs::write(path, bytes).map_err(|e| format!("Failed to write file: {}", e))
+}
+
 pub fn delete_file(path: &str) -> Result<(), String> {
     let p = Path::new(path);
     if !p.exists() {
@@ -735,21 +763,6 @@ pub fn delete_file(path: &str) -> Result<(), String> {
         return Err("Path is not a file".to_string());
     }
     fs::remove_file(p).map_err(|e| format!("Failed to delete file: {}", e))
-}
-
-pub fn rename_file(old_path: &str, new_path: &str) -> Result<(), String> {
-    let old_file = Path::new(old_path);
-    let new_file = Path::new(new_path);
-    if !old_file.exists() {
-        return Err("Source file does not exist".to_string());
-    }
-    if !old_file.is_file() {
-        return Err("Source path is not a file".to_string());
-    }
-    if new_file.exists() {
-        return Err("Target file already exists".to_string());
-    }
-    fs::rename(old_file, new_file).map_err(|e| format!("Failed to rename file: {}", e))
 }
 
 /// Opens an existing folder in the system file manager. Anything else is
@@ -801,14 +814,14 @@ fn web_link(target: &str) -> Option<String> {
 
 /// Whether `path` names an existing folder that is safe to hand to the system
 /// opener. A UNC share is a valid storage folder, so it stays openable: the
-/// storage commands already reach the same host. A macOS `.app` bundle is a
-/// folder that `open` launches, so it is refused on every OS, one rule.
+/// storage commands already reach the same host. The storage field refuses the same
+/// names (`require_full_folder_path`), so a kept folder is always one that opens.
 fn is_openable_folder(path: &str) -> bool {
     let folder = Path::new(path);
-    let app_bundle = folder
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("app"));
-    !app_bundle && !path.chars().any(char::is_control) && folder.is_absolute() && folder.is_dir()
+    !is_app_bundle(folder)
+        && !has_control_character(folder)
+        && folder.is_absolute()
+        && folder.is_dir()
 }
 
 /// Hands `target` to the system opener. A Linux AppImage passes the opener a
@@ -1505,6 +1518,14 @@ fn validate_v2_legacy_isolation(
     Ok(())
 }
 
+/// The two version failures share this line; the validator's messages are shown to a person as they are.
+const UNSUPPORTED_VERSION_LINE: &str =
+    "This file's setup version isn't one Endstate reads. It reads versions 1 and 2.";
+
+/// Every refusal of the saved app settings shares this line; the validator's messages are shown to a person as they are.
+const CONFIG_CAPTURE_LINE: &str =
+    "This setup's saved app settings can't be read. Capture the setup again on the computer that made it.";
+
 /// Pure validation of a profile manifest object.
 pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
     let mut errors = Vec::new();
@@ -1515,7 +1536,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "NOT_AN_OBJECT".to_string(),
-                    message: "Profile must be a JSON object".to_string(),
+                    message: "This file isn't an Endstate setup.".to_string(),
                 }],
                 summary: None,
             };
@@ -1528,7 +1549,8 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "MISSING_VERSION".to_string(),
-                    message: "No 'version' field present".to_string(),
+                    message: "This file has no setup version, so it isn't an Endstate setup."
+                        .to_string(),
                 }],
                 summary: None,
             };
@@ -1541,7 +1563,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "UNSUPPORTED_VERSION".to_string(),
-                    message: format!("Unsupported profile version: {} (supported: 1, 2)", version),
+                    message: UNSUPPORTED_VERSION_LINE.to_string(),
                 }],
                 summary: None,
             };
@@ -1551,10 +1573,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "INVALID_VERSION_TYPE".to_string(),
-                    message: format!(
-                        "Field 'version' must be the exact JSON integer 1 or 2, got: {}",
-                        version
-                    ),
+                    message: "This file's setup version isn't the number 1 or 2.".to_string(),
                 }],
                 summary: None,
             };
@@ -1565,10 +1584,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
             valid: false,
             errors: vec![ValidationError {
                 code: "UNSUPPORTED_VERSION".to_string(),
-                message: format!(
-                    "Unsupported profile version: {} (supported: 1, 2)",
-                    version_num
-                ),
+                message: UNSUPPORTED_VERSION_LINE.to_string(),
             }],
             summary: None,
         };
@@ -1580,12 +1596,15 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
             .and_then(|_| validate_v2_legacy_isolation(obj))
             .map_err(|message| ("INVALID_CONFIG_CAPTURE", message))
     };
-    if let Err((code, message)) = config_validation {
+    if let Err((code, detail)) = config_validation {
+        // A person gets the one plain line. The field-level reason goes to stderr, which a dev run
+        // and a Linux terminal show; a Windows release build has no console, so it is not kept there.
+        eprintln!("Setup file refused ({code}): {detail}");
         return ValidationResult {
             valid: false,
             errors: vec![ValidationError {
                 code: code.to_string(),
-                message,
+                message: CONFIG_CAPTURE_LINE.to_string(),
             }],
             summary: None,
         };
@@ -1597,7 +1616,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "MISSING_APPS".to_string(),
-                    message: "No 'apps' field present".to_string(),
+                    message: "This setup has no apps list.".to_string(),
                 }],
                 summary: None,
             };
@@ -1610,13 +1629,13 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "INVALID_APPS_TYPE".to_string(),
-                    message: "Field 'apps' must be an array".to_string(),
+                    message: "This setup's apps entry isn't a list.".to_string(),
                 }],
                 summary: None,
             };
         }
     };
-    for (idx, app) in apps_array.iter().enumerate() {
+    for app in apps_array {
         if let Some(app_obj) = app.as_object() {
             if !app_obj.contains_key("id")
                 || app_obj
@@ -1626,7 +1645,7 @@ pub fn validate_profile_object(json: &serde_json::Value) -> ValidationResult {
             {
                 errors.push(ValidationError {
                     code: "INVALID_APP_ENTRY".to_string(),
-                    message: format!("App entry at index {} is missing 'id' field", idx + 1),
+                    message: "An app in this setup has no id.".to_string(),
                 });
             }
         }
@@ -1660,7 +1679,7 @@ pub fn validate_profile(path: &str) -> Result<ValidationResult, String> {
             valid: false,
             errors: vec![ValidationError {
                 code: "FILE_NOT_FOUND".to_string(),
-                message: format!("File does not exist: {}", path),
+                message: "This file doesn't exist.".to_string(),
             }],
             summary: None,
         });
@@ -1670,19 +1689,19 @@ pub fn validate_profile(path: &str) -> Result<ValidationResult, String> {
             valid: false,
             errors: vec![ValidationError {
                 code: "NOT_A_FILE".to_string(),
-                message: format!("Path is not a file: {}", path),
+                message: "That path isn't a file.".to_string(),
             }],
             summary: None,
         });
     }
     let content = match fs::read_to_string(file_path) {
         Ok(c) => c,
-        Err(e) => {
+        Err(_) => {
             return Ok(ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "READ_ERROR".to_string(),
-                    message: format!("Failed to read file: {}", e),
+                    message: "Endstate can't read this file.".to_string(),
                 }],
                 summary: None,
             });
@@ -1691,12 +1710,12 @@ pub fn validate_profile(path: &str) -> Result<ValidationResult, String> {
     let json_content = strip_jsonc_comments(&content);
     let json: serde_json::Value = match serde_json::from_str(&json_content) {
         Ok(j) => j,
-        Err(e) => {
+        Err(_) => {
             return Ok(ValidationResult {
                 valid: false,
                 errors: vec![ValidationError {
                     code: "PARSE_ERROR".to_string(),
-                    message: format!("Invalid JSON/JSONC syntax: {}", e),
+                    message: "This file isn't valid JSON, so Endstate can't read it.".to_string(),
                 }],
                 summary: None,
             });
@@ -1708,9 +1727,10 @@ pub fn validate_profile(path: &str) -> Result<ValidationResult, String> {
 #[cfg(test)]
 mod profile_validation_tests {
     use super::{
-        copy_file, ensure_dir, extract_zip_profile, full_folder_path_problem, import_profile,
-        import_profile_text, import_zip_from_base64, list_manifest_files, require_full_folder_path,
-        validate_config_payload_root, validate_profile_object,
+        copy_file, ensure_dir, extract_zip_profile, import_profile, import_profile_text,
+        import_zip_from_base64, list_manifest_files, prepare_storage_folder,
+        require_full_folder_path, validate_config_payload_root, validate_profile,
+        validate_profile_object, write_file_base64,
     };
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use serde_json::json;
@@ -1923,12 +1943,9 @@ mod profile_validation_tests {
         assert!(!Path::new(&format!("{tag}-Documents")).exists());
     }
 
-    /// The storage field shows this text, so it must be the text every command gives.
+    /// The storage field shows the text of `ensure_dir`, so it must be the text every command gives.
     #[test]
     fn the_storage_field_gets_the_same_answer_as_the_commands_that_take_the_folder() {
-        let root = TestDir::new("field-answer");
-        let full = root.path().to_str().expect("folder path").to_string();
-        assert_eq!(full_folder_path_problem(&full), None);
         for typed in [
             "Documents",
             "~/Setups",
@@ -1936,11 +1953,145 @@ mod profile_validation_tests {
             " /tmp/x",
             "C:\\Users\\x",
         ] {
-            let problem =
-                full_folder_path_problem(typed).unwrap_or_else(|| panic!("{typed:?} accepted"));
+            let problem = require_full_folder_path(Path::new(typed))
+                .err()
+                .unwrap_or_else(|| panic!("{typed:?} accepted"));
             assert!(problem.contains("isn't a full folder path"), "{problem}");
-            assert_eq!(ensure_dir(typed).err(), Some(problem));
+            assert_eq!(ensure_dir(typed).err(), Some(problem.clone()));
+            assert_eq!(prepare_storage_folder(typed), Some(problem));
         }
+    }
+
+    /// The field keeps a folder only when the host answers None, and by then the folder exists.
+    #[test]
+    fn the_field_gets_a_made_folder_or_one_plain_refusal() {
+        let root = TestDir::new("prepare-folder");
+        let made = root.path().join("Setups").join("deep");
+        assert_eq!(prepare_storage_folder(made.to_str().expect("path")), None);
+        assert!(made.is_dir());
+        let file = root.path().join("setup.endstate");
+        fs::write(&file, "x").expect("write file");
+        let refusal = prepare_storage_folder(file.to_str().expect("path")).expect("refused");
+        assert!(refusal.contains("a file, not a folder"), "{refusal}");
+    }
+
+    /// The import toast shows this text as it is, so it names the problem and not the engine's code.
+    #[test]
+    fn an_import_that_fails_validation_is_refused_without_the_engine_code() {
+        let root = TestDir::new("refused-import");
+        let dir = root.path().to_str().expect("folder path");
+        for (content, expected) in [
+            ("{", "isn't valid JSON"),
+            (r#"{"version":9,"apps":[]}"#, "version"),
+            (r#"{"apps":[]}"#, "no setup version"),
+            (r#"{"version":1}"#, "no apps"),
+        ] {
+            let refusal = import_profile_text(content, "setup.jsonc", dir).expect_err(content);
+            assert!(refusal.contains(expected), "{content}: {refusal}");
+            // An engine code is an upper-case word that holds an underscore, such as PARSE_ERROR.
+            assert!(
+                !refusal
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|word| word.contains('_') && word == word.to_ascii_uppercase()),
+                "{refusal}"
+            );
+        }
+    }
+
+    /// The import toast and the skipped-setup note show each message as it is, so the validator
+    /// words it for a person: no engine code, no parser detail and no path.
+    #[test]
+    fn the_validator_words_each_file_problem_as_one_plain_line() {
+        let root = TestDir::new("plain-messages");
+        let unreadable = root.path().join("unreadable.jsonc");
+        fs::write(&unreadable, [0xff, 0xfe, 0x00]).expect("write bytes");
+        let broken = root.path().join("broken.jsonc");
+        fs::write(&broken, "{").expect("write file");
+        let by_path = |path: &Path| {
+            validate_profile(path.to_str().expect("path"))
+                .expect("validation answers")
+                .errors
+        };
+        let by_object = |value: serde_json::Value| validate_profile_object(&value).errors;
+        let mut v2_capture_without_hash = valid_v2_value();
+        v2_capture_without_hash["configCaptures"][0]["captureModule"]["contentHash"] = json!("x");
+        let mut v2_unused_lane = valid_v2_with_legacy_lane();
+        v2_unused_lane["restore"] = json!([]);
+        let mut v1_with_captures: serde_json::Value =
+            serde_json::from_str(VALID_V1).expect("parse valid v1");
+        v1_with_captures["configCaptures"] = valid_v2_value()["configCaptures"].clone();
+        let mut v1_with_lane_attribution: serde_json::Value =
+            serde_json::from_str(VALID_V1).expect("parse valid v1");
+        v1_with_lane_attribution["restore"] = json!([{"legacyCaptureId": "legacy-capture"}]);
+        let found = [
+            by_path(&root.path().join("gone.jsonc")),
+            by_path(root.path()),
+            by_path(&unreadable),
+            by_path(&broken),
+            by_object(json!([])),
+            by_object(json!({"apps": []})),
+            by_object(json!({"version": "1", "apps": []})),
+            by_object(json!({"version": 9, "apps": []})),
+            by_object(json!({"version": 1})),
+            by_object(json!({"version": 1, "apps": {}})),
+            by_object(json!({"version": 1, "apps": [{}]})),
+            by_object(json!({"version": 2, "apps": []})),
+            by_object(v2_capture_without_hash),
+            by_object(v2_unused_lane),
+            by_object(v1_with_captures),
+            by_object(v1_with_lane_attribution),
+        ];
+        for errors in found {
+            let message = &errors.first().expect("one error").message;
+            assert_plain_line(message);
+        }
+    }
+
+    /// The field and the toast show a refusal as it is, so it is one sentence for a person: no code,
+    /// no field path, no quoted value and no leftover technical word.
+    fn assert_plain_line(message: &str) {
+        let quoted = message.contains('"') || message.contains('`');
+        let field_path = message.contains(['[', ']', '{', '}'])
+            || message
+                .as_bytes()
+                .windows(2)
+                .any(|pair| pair[0] == b'.' && pair[1].is_ascii_alphanumeric());
+        let code_prefix = message.split_once(':').is_some_and(|(head, _)| {
+            !head.is_empty() && head.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+        });
+        let camel_case_word = message
+            .as_bytes()
+            .windows(2)
+            .any(|pair| pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase());
+        assert!(
+            !message.is_empty() && !message.contains('\n') && message.ends_with('.'),
+            "not one sentence: {message:?}"
+        );
+        assert!(!quoted, "quotes a value: {message:?}");
+        assert!(!field_path, "names a field path: {message:?}");
+        assert!(!code_prefix, "starts with a code: {message:?}");
+        assert!(!camel_case_word, "names a field: {message:?}");
+    }
+
+    #[test]
+    fn base64_bytes_are_written_into_new_folders_and_bad_input_writes_nothing() {
+        let root = TestDir::new("write-base64");
+        let target = root.path().join("keys").join("recovery.pdf");
+        let target = target.to_str().expect("file path");
+        write_file_base64(
+            target,
+            &STANDARD.encode([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]),
+        )
+        .expect("write bytes");
+        assert_eq!(
+            fs::read(target).expect("read back"),
+            [0x25, 0x50, 0x44, 0x46, 0x00, 0xff]
+        );
+
+        let refused = root.path().join("refused.pdf");
+        let refused = refused.to_str().expect("file path");
+        assert!(write_file_base64(refused, "not base64 !").is_err());
+        assert!(!Path::new(refused).exists());
     }
 
     #[test]
@@ -1951,6 +2102,48 @@ mod profile_validation_tests {
         assert!(require_full_folder_path(Path::new(nested)).is_ok());
         ensure_dir(nested).expect("create folder");
         assert!(Path::new(nested).is_dir());
+        // A second call finds the folder and leaves it alone.
+        ensure_dir(nested).expect("existing folder");
+    }
+
+    /// An app bundle is a folder that the system launches, and a control character cannot be
+    /// typed into a folder name. The open commands refuse both, so the storage field must too.
+    #[test]
+    fn a_folder_named_like_an_app_bundle_or_holding_a_control_character_is_refused() {
+        let root = TestDir::new("refused-names");
+        let base = root.path().to_str().expect("folder path");
+        for refused in [
+            format!("{base}/Editor.app"),
+            format!("{base}/Editor.APP"),
+            format!("{base}/Setups\nnext"),
+            format!("{base}/Setups\u{7}"),
+        ] {
+            assert!(
+                require_full_folder_path(Path::new(&refused)).is_err(),
+                "{refused:?}"
+            );
+            assert!(ensure_dir(&refused).is_err(), "{refused:?}");
+            assert!(!Path::new(&refused).exists(), "{refused:?} was created");
+        }
+        // The same rule keeps `is_openable_folder` and the field in step.
+        assert!(require_full_folder_path(Path::new(&format!("{base}/Applications"))).is_ok());
+    }
+
+    /// The field shows these lines as they are, so none of them may carry the OS error text.
+    #[test]
+    fn a_path_that_is_a_file_or_sits_under_a_file_is_refused_in_plain_words() {
+        let root = TestDir::new("file-not-folder");
+        let file = root.path().join("setup.endstate");
+        fs::write(&file, "x").expect("write file");
+        let under_file = file.join("nested");
+        for refused in [file.clone(), under_file.clone()] {
+            let problem = ensure_dir(refused.to_str().expect("path")).expect_err("refused");
+            assert!(!problem.contains("os error"), "{problem}");
+            assert!(!problem.contains("Failed to"), "{problem}");
+            assert!(problem.ends_with('.'), "{problem}");
+        }
+        assert!(file.is_file(), "the file was left alone");
+        assert!(!under_file.exists());
     }
 
     #[test]
@@ -2527,7 +2720,8 @@ mod profile_validation_tests {
         )
         .expect_err("invalid manifest must fail");
 
-        assert!(error.contains("validation"), "{error}");
+        assert!(error.contains("setup version"), "{error}");
+        assert!(!error.contains("UNSUPPORTED_VERSION"), "{error}");
         assert!(directory_names(&profiles).is_empty());
     }
 
@@ -2574,7 +2768,8 @@ mod profile_validation_tests {
         )
         .expect_err("incomplete v2 zip must fail");
 
-        assert!(error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
+        assert_plain_line(&error);
+        assert!(!error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
         assert!(directory_names(&profiles).is_empty());
         assert!(
             list_manifest_files(profiles.to_str().expect("profiles path"))
@@ -2598,7 +2793,8 @@ mod profile_validation_tests {
         )
         .expect_err("generation payload fallback zip must fail");
 
-        assert!(error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
+        assert_plain_line(&error);
+        assert!(!error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
         assert!(directory_names(&profiles).is_empty());
         assert!(
             list_manifest_files(profiles.to_str().expect("profiles path"))
@@ -2644,7 +2840,8 @@ mod profile_validation_tests {
         )
         .expect_err("incomplete v2 bare import must fail");
 
-        assert!(error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
+        assert_plain_line(&error);
+        assert!(!error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
         assert!(directory_names(&profiles).is_empty());
         assert!(
             list_manifest_files(profiles.to_str().expect("profiles path"))
@@ -2667,7 +2864,8 @@ mod profile_validation_tests {
         )
         .expect_err("generation payload fallback bare import must fail");
 
-        assert!(error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
+        assert_plain_line(&error);
+        assert!(!error.contains("INVALID_CONFIG_CAPTURE"), "{error}");
         assert!(directory_names(&profiles).is_empty());
         assert!(
             list_manifest_files(profiles.to_str().expect("profiles path"))

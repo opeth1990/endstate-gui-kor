@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { EngineExecResult } from '@/lib/engine-exec';
 import type { ApplyAction, EndstateEnvelope, EndstateRollbackData, EndstateVerifyData } from '@/types';
 import { SetupSettingResults, reasonText } from './destination-setup-details';
+import { useOneRun } from '@/lib/use-one-run';
 
 type CheckResult<T> = EngineExecResult<EndstateEnvelope<T>>;
 
@@ -11,6 +12,14 @@ function undoCompleted(result: CheckResult<EndstateRollbackData>): boolean {
   const data = result.envelope?.data;
   return data?.dryRun === false && result.envelope?.success === true && !data.partial
     && !data.settings?.some(item => item.status === 'kept');
+}
+
+type VerifyItem = NonNullable<EndstateVerifyData['results']>[number];
+
+/** What the check found for an app that did not pass; the passed apps are one count. */
+function appVerdict(item: VerifyItem): string {
+  if (item.status === 'skipped') return `Not checked${item.message ? ` · ${item.message}` : item.reason ? ` · ${reasonText(item.reason)}` : ''}`;
+  return item.message || 'Check failed';
 }
 
 export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
@@ -22,6 +31,7 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
   actions?: ApplyAction[];
 }) {
   const [pending, setPending] = useState('');
+  const oneRun = useOneRun();
   const working = pending !== '';
   const [checked, setChecked] = useState<CheckResult<EndstateVerifyData> | null>(null);
   const [rollback, setRollback] = useState<CheckResult<EndstateRollbackData> | null>(null);
@@ -31,13 +41,24 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
   const canConfirm = rollback?.envelope?.success === true && data?.dryRun === true && !data.partial;
   const finished = data?.dryRun === false;
   const undone = !!rollback && undoCompleted(rollback);
-  const appName = (ref: string) => actions?.find(action => action.ref === ref)?.name || ref;
+  // The app's id names it best; a package ref is the fallback, then the ref itself.
+  const packageName = (ref: string, id?: string) =>
+    (id ? actions?.find(action => action.id === id)?.name : undefined) || actions?.find(action => action.ref === ref)?.name || ref;
+  const removedPackages = data?.removedPackages ?? [];
+  const namedRefs = new Set(removedPackages.map(item => item.ref));
+  // The engine's own rollback result repeats the apply's note about the user bin folder (engines before 2.35.7).
+  // An undo may have removed the commands that note advises about, so it is not shown as current.
+  const undoWarnings = data?.warnings?.filter(warning => warning.code !== 'user_bin_not_on_path');
   // A confirmed undo that failed or ended partial leaves the run outstanding in the engine, so the card offers a new preview.
   const retryable = finished && (rollback?.envelope?.success !== true || data?.partial === true);
   const verification = checked?.envelope;
   const summary = verification?.data?.summary;
   const items = verification?.data?.results;
   const failed = items?.filter(item => item.status === 'fail');
+  // Settings have their own list below; every other result that did not pass is named here.
+  const unsettled = items?.filter(item => item.type !== 'setting' && item.status !== 'pass');
+  // Only app results count as apps: captured configuration and manifest checks are checks, not apps.
+  const passedApps = items?.filter(item => item.type === 'app' && item.status === 'pass').length ?? 0;
   const incomplete = !summary || !items || summary.total !== items.length ||
     summary.total !== summary.pass + summary.fail + (summary.skipped ?? 0);
   const verificationTitle = !verification ? 'Verification result unavailable'
@@ -47,7 +68,7 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
     : summary.skipped ? `Verification complete, ${summary.skipped} not checked`
     : 'Verification complete';
 
-  const verify = async () => {
+  const verify = () => oneRun(async () => {
     if (!onVerify || working) return;
     setPending('Verifying setup…');
     setError('');
@@ -59,9 +80,9 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
     } finally {
       setPending('');
     }
-  };
+  });
 
-  const undo = async (dryRun: boolean) => {
+  const undo = (dryRun: boolean) => oneRun(async () => {
     if (!onRollback || working || (!dryRun && !canConfirm)) return;
     setPending(dryRun ? 'Checking undo…' : 'Undoing changes…');
     setError('');
@@ -77,7 +98,7 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
     } finally {
       setPending('');
     }
-  };
+  });
 
   return (
     <section aria-label="Run actions" className="mt-4 space-y-3">
@@ -95,12 +116,10 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
             {verificationTitle}
           </p>
           {summary && <p>{summary.pass} of {summary.total} checks passed</p>}
-          {failed?.filter(item => item.type !== 'setting').map(item => (
-            <p key={JSON.stringify([item.type, item.id])}>{item.name || item.id || item.type} · {item.message || 'Check failed'}</p>
+          {unsettled?.map(item => (
+            <p key={JSON.stringify([item.type, item.id])}>{item.name || item.id || item.type} · {appVerdict(item)}</p>
           ))}
-          {items?.filter(item => item.status === 'skipped' && item.type !== 'setting').map(item => (
-            <p key={JSON.stringify([item.type, item.id])}>{item.name || item.id || item.type} · Not checked{item.message ? ` · ${item.message}` : item.reason ? ` · ${reasonText(item.reason)}` : ''}</p>
-          ))}
+          {passedApps > 0 && <p>{passedApps} {passedApps === 1 ? 'app' : 'apps'} passed</p>}
           {checked.envelope?.error && <p>{checked.envelope.error.message}</p>}
           <SetupSettingResults items={checked.envelope?.data?.results?.filter(item => item.type === 'setting')} />
         </div>
@@ -112,11 +131,12 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
           </p>
           {rollback.envelope?.error && <p role="alert">{rollback.envelope.error.message}</p>}
           {data?.warning && <p>{data.warning}</p>}
-          {data?.warnings?.map(warning => <p key={warning.code}>{warning.message}</p>)}
+          {undoWarnings?.map(warning => <p key={warning.code}>{warning.message}</p>)}
           {data?.toNative && <p>Package generation {data.toNative}</p>}
-          {canConfirm && data?.toNative && <p>The package generation switch removes packages that this preview does not name.</p>}
-          {data?.removedRefs?.map(ref => <p key={ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {appName(ref)}</p>)}
-          {data?.failedRefs?.map(ref => <p key={ref}>{data?.dryRun ? 'Cannot remove' : 'Failed to remove'} · {appName(ref)}</p>)}
+          {canConfirm && data?.toNative && removedPackages.length === 0 && <p>The package generation switch removes packages that this preview does not name.</p>}
+          {removedPackages.map(item => <p key={item.ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(item.ref, item.id)}</p>)}
+          {data?.removedRefs?.filter(ref => !namedRefs.has(ref)).map(ref => <p key={ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(ref)}</p>)}
+          {data?.failedRefs?.map(ref => <p key={ref}>{data?.dryRun ? 'Cannot remove' : 'Failed to remove'} · {packageName(ref)}</p>)}
           <SetupSettingResults items={data?.settings} undo />
           {canConfirm && (
             <div className="flex flex-wrap gap-2">

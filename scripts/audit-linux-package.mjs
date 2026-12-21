@@ -7,7 +7,7 @@ import { basename, extname, join, resolve } from 'node:path';
 import engineTargets from './engine-target.cjs';
 import { validateEngineResources } from './engine-resources.mjs';
 import {
-  isMainModule, parseAuditArguments, parseSuccessfulEnvelope, run, runCatalogSmokeApply, validateCatalogMappingEnvelope,
+  isMainModule, parseAuditArguments, parseSuccessfulEnvelope, reportAuditResult, run, runCatalogSmokeApply, validateCatalogMappingEnvelope,
 } from './packaged-engine-checks.mjs';
 
 // The engine release excludes these from the package (engine-bundling spec).
@@ -39,7 +39,7 @@ function desktopEntryBinary(applicationsDirectory) {
   return command ? { name: basename(command.replaceAll('"', '')) } : { error: `${entries[0]} has no Exec= command` };
 }
 
-// Inspect an extracted deb or AppImage tree the way the installed app resolves it:
+// Inspect an extracted deb, rpm or AppImage tree the way the installed app resolves it:
 // the sidecar sits beside the app binary and the resources under ../lib/<productName>.
 function inspectPackageTree(root, { productName, sidecarName, expectedModuleCount }) {
   const errors = [];
@@ -100,12 +100,12 @@ async function smokePackagedSidecar({ sidecar, engineRoot, workDirectory }) {
   };
 
   const capabilities = parseSuccessfulEnvelope(
-    run(sidecar, ['capabilities', '--json'], { env, cwd: workDirectory, timeout: 120_000 }),
+    run(sidecar, ['capabilities', '--json'], { env, cwd: workDirectory, timeout: 120_000, stage: 'run the packaged sidecar' }),
     'capabilities',
   );
 
   const apply = parseSuccessfulEnvelope(
-    await runCatalogSmokeApply(sidecar, join(workDirectory, 'catalog-smoke.jsonc'), { env, cwd: workDirectory, timeout: 120_000 }),
+    await runCatalogSmokeApply(sidecar, join(workDirectory, 'catalog-smoke.jsonc'), { env, cwd: workDirectory, timeout: 120_000, stage: 'map the catalogue with the packaged sidecar' }),
     'apply',
   );
   validateCatalogMappingEnvelope(apply);
@@ -117,7 +117,14 @@ async function extractPackage(artifact, workDirectory) {
   if (extension === '.deb') {
     const root = join(workDirectory, 'deb-root');
     await mkdir(root, { recursive: true });
-    run('dpkg-deb', ['-x', resolve(artifact), root]);
+    run('dpkg-deb', ['-x', resolve(artifact), root], { stage: 'extract the deb' });
+    return root;
+  }
+  if (extension === '.rpm') {
+    // bsdtar reads the rpm directly, one tool and one exit status. A two-tool pipe failed in CI with no message.
+    const root = join(workDirectory, 'rpm-root');
+    await mkdir(root, { recursive: true });
+    run('bsdtar', ['-xf', resolve(artifact), '-C', root], { stage: 'extract the rpm' });
     return root;
   }
   if (extension === '.appimage') {
@@ -125,7 +132,7 @@ async function extractPackage(artifact, workDirectory) {
     const copy = join(workDirectory, 'package.AppImage');
     await copyFile(resolve(artifact), copy);
     await chmod(copy, 0o755);
-    run(copy, ['--appimage-extract'], { cwd: workDirectory, timeout: 300_000 });
+    run(copy, ['--appimage-extract'], { cwd: workDirectory, timeout: 300_000, stage: 'extract the AppImage' });
     return join(workDirectory, 'squashfs-root');
   }
   throw new Error(`unsupported package type: ${artifact}`);
@@ -167,22 +174,18 @@ async function auditArtifact(artifact, { productName, stageRoot, target }) {
 
 async function main() {
   const { stageRoot, packages: artifacts } = parseAuditArguments(process.argv);
-  if (artifacts.length === 0) throw new Error('usage: node scripts/audit-linux-package.mjs <package.deb|package.AppImage> [...]');
+  if (artifacts.length === 0) throw new Error('usage: node scripts/audit-linux-package.mjs <package.deb|package.rpm|package.AppImage> [...]');
   const { productName } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
   const target = engineTargets.engineTarget();
   if (target.goos !== 'linux') throw new Error(`the Linux package audit needs a Linux target, got ${target.goos}`);
 
-  let failed = false;
+  // A package that cannot be audited fails on its own line, and the packages after it are still audited.
   for (const artifact of artifacts) {
-    const result = await auditArtifact(artifact, { productName, stageRoot, target });
-    if (result.errors.length === 0) {
-      console.log(`PASS ${result.artifact}: ${result.summary}`);
-    } else {
-      failed = true;
-      console.error(`FAIL ${result.artifact}: ${result.errors.join('; ')}`);
-    }
+    reportAuditResult(await auditArtifact(artifact, { productName, stageRoot, target }).catch(error => ({
+      artifact: resolve(artifact),
+      errors: [error instanceof Error ? error.message : String(error)],
+    })));
   }
-  if (failed) process.exitCode = 1;
 }
 
 if (isMainModule(import.meta.url)) {

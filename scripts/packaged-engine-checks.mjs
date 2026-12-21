@@ -21,11 +21,23 @@ export function parseAuditArguments(argv, defaultStageRoot = 'src-tauri/engine')
   };
 }
 
-export function run(command, args, options = {}) {
+// Prints the PASS or FAIL line of one audited package. A failure sets the exit code, so the caller loops without bookkeeping.
+export function reportAuditResult({ artifact, errors, summary }) {
+  if (errors.length === 0) {
+    console.log(`PASS ${artifact}: ${summary}`);
+  } else {
+    console.error(`FAIL ${artifact}: ${errors.join('; ')}`);
+    process.exitCode = 1;
+  }
+}
+
+// `stage` names the step in the failure, so a tool that exits without a message still says where the audit stopped.
+export function run(command, args, { stage, ...options } = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', ...options });
   if (result.status !== 0) {
-    const detail = result.error?.message || result.stderr || result.stdout || `${command} exited ${result.status}`;
-    throw new Error(detail.trim());
+    const ended = result.signal ? `${command} was stopped by ${result.signal}` : `${command} exited ${result.status}`;
+    const detail = (result.error?.message || result.stderr || result.stdout || ended).trim();
+    throw new Error(stage ? `${stage}: ${detail}` : detail);
   }
   return result;
 }

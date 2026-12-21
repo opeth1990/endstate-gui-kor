@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { describeEngineTarget } from './engine-target.cjs';
-import { validateCatalogMappingEnvelope } from './packaged-engine-checks.mjs';
+import { reportAuditResult, run, validateCatalogMappingEnvelope } from './packaged-engine-checks.mjs';
 
 test('each platform keeps its sidecar name, and a deb sidecar cannot shadow a CLI install', async () => {
   const linux = describeEngineTarget('x86_64-unknown-linux-gnu');
@@ -39,4 +39,30 @@ test('catalogue smoke rejects an engine that reports success without loading its
   };
   assert.throws(() => validateCatalogMappingEnvelope(unloaded), /could not load its module catalog/);
   assert.throws(() => validateCatalogMappingEnvelope({ success: true, data: { actions: [] } }), /apps\.git/);
+});
+
+test('a clean audit leaves the exit status alone, and each failing package sets it and is reported once', (t) => {
+  const log = t.mock.method(console, 'log', () => {});
+  const error = t.mock.method(console, 'error', () => {});
+  const previousExitCode = process.exitCode;
+  t.after(() => { process.exitCode = previousExitCode; });
+
+  process.exitCode = undefined;
+  reportAuditResult({ artifact: '/p/one.deb', errors: [], summary: '12 files' });
+  assert.equal(process.exitCode, undefined);
+  assert.equal(error.mock.callCount(), 0);
+
+  reportAuditResult({ artifact: '/p/two.deb', errors: ['no sidecar', 'no catalogue'] });
+  assert.equal(process.exitCode, 1);
+  // One report per package, however many errors it has, and a passing package prints no failure.
+  assert.equal(error.mock.callCount(), 1);
+  assert.equal(log.mock.callCount(), 1);
+});
+
+test('a tool that fails without a message still fails with the stage it ran in', () => {
+  assert.throws(
+    () => run(process.execPath, ['-e', 'process.exit(1)'], { stage: 'extract the rpm' }),
+    error => error.message.startsWith('extract the rpm: ') && error.message.includes('exited 1'),
+  );
+  assert.throws(() => run('endstate-no-such-tool', [], { stage: 'extract the rpm' }), /^Error: extract the rpm: /);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -15,27 +15,33 @@ export function StorageLocation({ destination, onChange }: {
   const [providers, setProviders] = useState<SyncProviderDiscovery[]>([]);
   const [defaultPath, setDefaultPath] = useState('');
   const [error, setError] = useState('');
-  const [custom, setCustom] = useState(false);
+  const folderInput = useRef<HTMLInputElement>(null);
   // Typed text stays a draft until blur or Enter. Committing each keystroke
   // would list every partial path ("D:", "D:\S") and toast its errors.
   const [draft, setDraft] = useState(destination?.path || '');
-  useEffect(() => { if (destination === null) setCustom(false); }, [destination]);
   useEffect(() => { setDraft(destination?.path || ''); }, [destination?.path]);
-  const commitDraft = async () => {
-    if (!draft.trim()) { setDraft(destination?.path || ''); setError(''); return; }
-    if (draft === destination?.path) return;
-    // The host decides what a full folder path is, with the text every command that takes the folder gives.
+  // A typed folder and a picked folder go through the same host check: the host makes the folder when it
+  // is missing and refuses anything it cannot use, with one plain line.
+  const keepFolder = async (path: string) => {
     let problem: string | null;
     try {
-      problem = await invoke<string | null>('full_folder_path_problem', { path: draft });
+      problem = await invoke<string | null>('prepare_storage_folder', { path });
     } catch (e) {
       setError(String(e));
       return;
     }
     if (problem) { setError(problem); return; }
     setError('');
-    onChange({ kind: 'folder', path: draft });
+    onChange({ kind: 'folder', path });
   };
+  const commitDraft = async () => {
+    if (!draft.trim()) { setDraft(destination?.path || ''); setError(''); return; }
+    if (draft === destination?.path) return;
+    await keepFolder(draft);
+  };
+  // An arrow key selects the radio it moves onto, and focus has to stay there for the next arrow press.
+  // Only a pointer choice of "Custom folder" moves on to the text box.
+  const selectedByKey = useRef(false);
   useEffect(() => {
     let cancelled = false;
     getProfilesDirectory(null).then(path => { if (!cancelled) setDefaultPath(path); })
@@ -48,9 +54,10 @@ export function StorageLocation({ destination, onChange }: {
     return () => { cancelled = true; };
   }, []);
   const locations = providers.flatMap(p => p.locations);
-  const selected = custom ? 'custom' : destination === null ? 'default' :
-    (!custom && locations.find(l => isWithinWindowsPath(destination.path, syncDestination(l.path).path) &&
-      isWithinWindowsPath(syncDestination(l.path).path, destination.path))?.id) || 'custom';
+  // The radio shows the stored destination and nothing else: a refused entry changes neither.
+  const selected = destination === null ? 'default' :
+    locations.find(l => isWithinWindowsPath(destination.path, syncDestination(l.path).path) &&
+      isWithinWindowsPath(syncDestination(l.path).path, destination.path))?.id || 'custom';
   // Sync-folder discovery only exists on Windows, so on Linux and macOS every
   // provider answers "unsupported" with the same text: show it once, unlabelled.
   const discoveryUnsupported = isUnixHost(hostOs) && providers.length > 0 && providers.every(p => p.status === 'unsupported');
@@ -61,10 +68,13 @@ export function StorageLocation({ destination, onChange }: {
       <CardDescription>Choose where Endstate reads and saves your setups.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      <RadioGroup aria-label="Storage location" value={selected} onValueChange={value => {
-        setCustom(value === 'custom');
+      <RadioGroup aria-label="Storage location" value={selected}
+        onKeyDown={() => { selectedByKey.current = true; }}
+        onPointerDown={() => { selectedByKey.current = false; }}
+        onValueChange={value => {
         if (value === 'default') onChange(null);
-        else if (value !== 'custom') {
+        else if (value === 'custom') { if (!selectedByKey.current) folderInput.current?.focus(); }
+        else {
           const location = locations.find(l => l.id === value);
           if (location) onChange(syncDestination(location.path));
         }
@@ -95,16 +105,16 @@ export function StorageLocation({ destination, onChange }: {
         </div>
       </RadioGroup>
       <div className="flex gap-2">
-        <Input aria-label="Custom storage folder" value={draft}
+        <Input ref={folderInput} aria-label="Custom storage folder" value={draft}
           placeholder="Enter a folder path"
-          onChange={e => { setCustom(true); setError(''); setDraft(e.target.value); }}
+          onChange={e => { setError(''); setDraft(e.target.value); }}
           onBlur={commitDraft}
           onKeyDown={e => { if (e.key === 'Enter') commitDraft(); }} />
         <Button variant="secondary" onClick={async () => {
           try {
             setError('');
             const folder = await browseStorageFolder();
-            if (folder) { setCustom(true); onChange({ kind: 'folder', path: folder }); }
+            if (folder) await keepFolder(folder);
           } catch (e) { setError(String(e)); }
         }}>Browse</Button>
       </div>

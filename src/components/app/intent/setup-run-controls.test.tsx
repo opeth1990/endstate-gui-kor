@@ -35,6 +35,43 @@ describe('SetupRunControls undo', () => {
     expect(screen.getByRole('button', { name: 'Confirm undo' })).toBeInTheDocument();
   });
 
+  it('names the packages a generation switch removes by app, and drops the caveat that said it could not', async () => {
+    const actions = [{ id: 'codium', ref: 'com.vscodium.codium', name: 'VSCodium', status: 'to_install' }];
+    const onRollback = async () => rollbackResult(true, {
+      toNative: 'previous',
+      removedRefs: ['nixpkgs#vscodium', 'nixpkgs#ripgrep'],
+      removedPackages: [{ id: 'codium', ref: 'nixpkgs#vscodium' }, { ref: 'nixpkgs#ripgrep' }],
+    });
+    renderWithProviders(<SetupRunControls onRollback={onRollback} actions={actions as never} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Preview undo' }));
+    expect(await screen.findByText('To remove · VSCodium')).toBeInTheDocument();
+    expect(screen.getByText('To remove · nixpkgs#ripgrep')).toBeInTheDocument();
+    expect(screen.getAllByText(/^To remove/)).toHaveLength(2);
+    expect(screen.queryByText(/removes packages that this preview does not name/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm undo' })).toBeInTheDocument();
+  });
+
+  it('keeps the caveat when a preview from an older engine names no removed packages', async () => {
+    await openPreview(async () => rollbackResult(true, { toNative: 'previous', removedPackages: [] }));
+    expect(await screen.findByText(/removes packages that this preview does not name/)).toBeInTheDocument();
+  });
+
+  it('does not repeat the apply note about the user bin folder on the undo card', async () => {
+    await openPreview(async dryRun => rollbackResult(true, {
+      dryRun,
+      removedRefs: ['org.example.Editor'],
+      warnings: [
+        { code: 'user_bin_not_on_path', message: 'Add ~/.local/bin to PATH to use the managed commands.' },
+        { code: 'packages_kept', message: "This run's apps stay installed with the kept preferences." },
+      ],
+    }));
+    expect(await screen.findByText(/apps stay installed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Add ~\/\.local\/bin to PATH/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Undo complete')).toBeInTheDocument();
+    expect(screen.queryByText(/Add ~\/\.local\/bin to PATH/)).toBeNull();
+  });
+
   it('headlines a confirmed undo that kept a preference as partial and names the kept row', async () => {
     await openPreview(async dryRun => dryRun
       ? rollbackResult(true, { removedRefs: ['org.example.Editor'] })
@@ -130,5 +167,66 @@ describe('SetupRunControls verify', () => {
     expect(await screen.findByText('Verification complete, 2 not checked')).toBeInTheDocument();
     expect(screen.getByText(/Player · Not checked · You chose to skip this app\./)).toBeInTheDocument();
     expect(screen.getByText(/Settings restoration is off\./)).toBeInTheDocument();
+  });
+
+  it('counts the apps the check passed on one line and names the ones that need attention', async () => {
+    const passed = Array.from({ length: 40 }, (_, index) => ({ type: 'app', id: `app${index}`, name: `App ${index}`, status: 'pass' }));
+    const verify = async () => ({
+      success: false,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'verify', runId: 'run', timestampUtc: '2026-12-20T00:00:00Z', success: false,
+        data: {
+          summary: { total: 43, pass: 41, fail: 1, skipped: 1 },
+          results: [
+            ...passed,
+            { type: 'app', id: 'broken', name: 'Broken app', status: 'fail', message: 'Not installed' },
+            { type: 'app', id: 'player', name: 'Player', status: 'skipped', reason: 'user_skipped' },
+            { type: 'setting', id: 'editor.fontSize', name: 'apps.vscodium', status: 'pass' },
+          ],
+        },
+      },
+    }) as never;
+    renderWithProviders(<SetupRunControls onVerify={verify} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Verify setup' }));
+    expect(await screen.findByText('41 of 43 checks passed')).toBeInTheDocument();
+    expect(screen.getByText('40 apps passed')).toBeInTheDocument();
+    expect(screen.queryByText(/App 0\b/)).toBeNull();
+    expect(screen.getByText('Broken app · Not installed')).toBeInTheDocument();
+    expect(screen.getByText(/Player · Not checked/)).toBeInTheDocument();
+    expect(screen.getByText(/editor\.fontSize/).closest('li')).toHaveTextContent('Verified');
+  });
+
+  it('counts only apps in the passed line, not captured configuration or manifest checks', async () => {
+    const verify = async () => ({
+      success: true,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'verify', runId: 'run', timestampUtc: '2026-12-20T00:00:00Z', success: true,
+        data: {
+          summary: { total: 3, pass: 3, fail: 0, skipped: 0 },
+          results: [
+            { type: 'app', id: 'editor', name: 'Editor', status: 'pass' },
+            { type: 'config', id: 'apps.editor', name: 'Editor settings', status: 'pass' },
+            { type: 'verify', id: 'file-exists', name: 'Manifest check', status: 'pass' },
+          ],
+        },
+      },
+    }) as never;
+    renderWithProviders(<SetupRunControls onVerify={verify} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Verify setup' }));
+    expect(await screen.findByText('3 of 3 checks passed')).toBeInTheDocument();
+    expect(screen.getByText('1 app passed')).toBeInTheDocument();
+  });
+
+  it('says one app passed in the singular', async () => {
+    const verify = async () => ({
+      success: true,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'verify', runId: 'run', timestampUtc: '2026-12-20T00:00:00Z', success: true,
+        data: { summary: { total: 1, pass: 1, fail: 0 }, results: [{ type: 'app', id: 'VSCodium', name: 'VSCodium', status: 'pass' }] },
+      },
+    }) as never;
+    renderWithProviders(<SetupRunControls onVerify={verify} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Verify setup' }));
+    expect(await screen.findByText('1 app passed')).toBeInTheDocument();
   });
 });
