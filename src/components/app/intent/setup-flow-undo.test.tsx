@@ -508,7 +508,7 @@ describe('SetupFlow — an undo preview that fails', () => {
 
 describe('SetupFlow — a run that was undone', () => {
   const profile = { name: 'editor', path: '/profiles/editor.jsonc', displayName: 'Editor setup' };
-  const rollback = async (_runId: string, dryRun: boolean) => ({
+  const rollback = async (_runId: string | undefined, dryRun: boolean) => ({
     success: true,
     envelope: {
       schemaVersion: '1.0', cliVersion: 'test', command: 'rollback', runId: 'rb', timestampUtc: '2026-12-20T00:00:00Z', success: true,
@@ -554,7 +554,7 @@ describe('SetupFlow — a run that was undone', () => {
       actions,
     });
     // An engine before 2.35.7 repeats the apply's note in its rollback result.
-    const rollbackRepeatingTheNote = async (_runId: string, dryRun: boolean) => ({
+    const rollbackRepeatingTheNote = async (_runId: string | undefined, dryRun: boolean) => ({
       success: true,
       envelope: {
         schemaVersion: '1.0', cliVersion: 'test', command: 'rollback', runId: 'rb', timestampUtc: '2026-12-20T00:00:00Z', success: true,
@@ -611,7 +611,7 @@ describe('SetupFlow — a run that was undone', () => {
       configModuleMap: preview.configModuleMap,
       configResolutions: [resolution],
     });
-    const rollbackRemoving = async (_runId: string, dryRun: boolean) => ({
+    const rollbackRemoving = async (_runId: string | undefined, dryRun: boolean) => ({
       success: true,
       envelope: {
         schemaVersion: '1.0', cliVersion: 'test', command: 'rollback', runId: 'rb', timestampUtc: '2026-12-20T00:00:00Z', success: true,
@@ -642,5 +642,114 @@ describe('SetupFlow — a run that was undone', () => {
     expect(screen.getByText('Git · .gitconfig')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Settings compatibility' })).toHaveTextContent('Settings saved by a newer Git');
     expect(screen.getByRole('button', { name: /undo settings/i })).toBeInTheDocument();
+  });
+
+  it('names the packages on the undo card from the setup that is still on screen', async () => {
+    const preview = {
+      installed: 1, alreadyPresent: 0,
+      appEvents: [{ app: 'Git.Git', action: 'To install', name: 'Git', timestamp: 1, statusKey: 'to_install' }],
+      restoreModulesAvailable: [{ id: 'git', displayName: 'Git' }],
+      configModuleMap: { 'Git.Git': 'apps.git' } as Record<string, string>,
+    };
+    const actions = [{ id: 'git-git', ref: 'Git.Git', driver: 'flatpak', name: 'Git', status: 'installed' }];
+    const installedRows = preview.appEvents.map(event => ({ ...event, action: 'Installed', statusKey: 'installed' as const }));
+    const restoreRow = restoreEventToAppEvent({
+      event: 'restore-item', version: 1, runId: 'apply', timestamp: '2026-12-20T00:00:00.000Z',
+      id: 'copy:./configs/git/.gitconfig', module: 'apps.git', restorer: 'copy',
+      source: './configs/git/.gitconfig', target: '$HOME/.gitconfig',
+      status: 'restored', reason: null, backupPath: null, targetExisted: true,
+    }, { restoreModulesAvailable: preview.restoreModulesAvailable });
+    const onApply = vi.fn().mockResolvedValue({
+      installed: 1, alreadyPresent: 0, failed: 0, skipped: 0, stateRunId: 'run-1',
+      appEvents: reconcileLiveActivity([...installedRows, restoreRow], actions),
+      actions,
+      configModuleMap: preview.configModuleMap,
+    });
+    const rollbackRemoving = async (_runId: string | undefined, dryRun: boolean) => ({
+      success: true,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'rollback', runId: 'rb', timestampUtc: '2026-12-21T00:00:00Z', success: true,
+        data: { dryRun, removedRefs: ['Git.Git'] },
+      },
+    }) as never;
+    const profile = { name: 'editor', path: '/profiles/editor.jsonc', displayName: 'Editor setup' };
+    renderWithProviders(
+      <SetupFlow {...baseProps} profiles={[profile]} onPreview={vi.fn().mockResolvedValue(preview)} onApply={onApply}
+        onVerifyRun={vi.fn()} onRollbackRun={rollbackRemoving} onUndoDryRun={vi.fn().mockResolvedValue(makeNoHistoryResult())} onUndoExecute={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByTestId('profile-card-editor'));
+    await userEvent.click(await screen.findByRole('radio', { name: /settings/i }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /^Git/ }));
+    await userEvent.click(screen.getByTestId('setup-flow-apply'));
+    expect(await screen.findByText('Setup complete')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /undo settings/i }));
+    expect(await screen.findByText('To remove · Git')).toBeInTheDocument();
+    expect(screen.queryByText('To remove · Git.Git')).toBeNull();
+  });
+});
+
+describe('SetupFlow — Undo changes after a setup whose settings went through the package generation', () => {
+  function rollbackAnswer(dryRun: boolean, data: Record<string, unknown> | null, code?: string) {
+    return {
+      success: !code,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'rollback', runId: 'rb', timestampUtc: '2026-12-21T00:00:00Z',
+        success: !code,
+        data: data ? { dryRun, ...data } : undefined,
+        error: code ? { code, message: 'The engine could not undo.' } : undefined,
+      },
+      ...(code ? { error: { kind: 'command_failed', message: 'The engine could not undo.' } } : {}),
+    } as never;
+  }
+  const undoable = { removedRefs: ['org.example.Editor'], removedPackages: [{ id: 'Editor', ref: 'org.example.Editor' }], settings: [{ appId: 'Editor', moduleId: 'apps.editor', id: 'fontSize', class: 'exact', status: 'planned' }] };
+
+  async function openUndoEntry(onRollbackRun: (runId: string | undefined, dryRun: boolean) => Promise<never>) {
+    renderWithProviders(
+      <SetupFlow {...baseProps} onUndoDryRun={vi.fn().mockResolvedValue(makeNoHistoryResult())} onUndoExecute={vi.fn()} onRollbackRun={onRollbackRun} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /undo changes/i }));
+  }
+
+  it('opens the newest run\'s undo preview, not "Nothing to undo", when the restore journal is empty', async () => {
+    const onRollbackRun = vi.fn(async (_runId: string | undefined, dryRun: boolean) => rollbackAnswer(dryRun, undoable));
+    await openUndoEntry(onRollbackRun);
+    expect(await screen.findByText('Undo preview')).toBeInTheDocument();
+    expect(screen.getByText('Undo the apps and settings from your last setup')).toBeInTheDocument();
+    // The flow holds no run here, so the package shows its own ref and never the manifest id the engine paired with it.
+    expect(screen.getByText('To remove · org.example.Editor')).toBeInTheDocument();
+    expect(screen.queryByText('To remove · Editor')).toBeNull();
+    expect(screen.queryByText('Nothing to undo')).toBeNull();
+    expect(onRollbackRun).toHaveBeenCalledWith(undefined, true);
+  });
+
+  it('confirms that undo for the newest run, with no run id', async () => {
+    const onRollbackRun = vi.fn(async (_runId: string | undefined, dryRun: boolean) => rollbackAnswer(dryRun, undoable));
+    await openUndoEntry(onRollbackRun);
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Undo complete')).toBeInTheDocument();
+    expect(onRollbackRun).toHaveBeenLastCalledWith(undefined, false);
+  });
+
+  it('still says "Nothing to undo" when neither the journal nor the rollback has anything', async () => {
+    for (const answer of [
+      (dryRun: boolean) => rollbackAnswer(dryRun, null, 'GENERATION_NOT_FOUND'),
+      (dryRun: boolean) => rollbackAnswer(dryRun, { toNative: 'previous' }),
+    ]) {
+      const { unmount } = renderWithProviders(
+        <SetupFlow {...baseProps} onUndoDryRun={vi.fn().mockResolvedValue(makeNoHistoryResult())} onUndoExecute={vi.fn()}
+          onRollbackRun={async (_runId, dryRun) => answer(dryRun)} />,
+      );
+      await userEvent.click(screen.getByRole('button', { name: /undo changes/i }));
+      expect(await screen.findByText('Nothing to undo')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm undo' })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('says the preview is unavailable, not "Nothing to undo", when the engine refuses it for another reason', async () => {
+    await openUndoEntry(async (_runId, dryRun) => rollbackAnswer(dryRun, null, 'ROLLBACK_FAILED'));
+    expect(await screen.findByText('Undo preview unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing to undo')).toBeNull();
   });
 });

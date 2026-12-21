@@ -34,6 +34,7 @@ import { LogBuffer } from './log-buffer';
 import { StreamingLineBuffer, reconcileLiveActivity, itemEventToAppEvent, getPhaseAwareStatusForEvent, buildOnlyFlagValue, formatRestoreCounts, isUnknownApplyOutcome, type AppEvent, type UiPhase } from './lib/apply-utils';
 import { restoreEventToAppEvent, artifactEventToAppEvent, countRestoreOutcomes, type RestoreRowContext } from './lib/restore-activity';
 import { engineSupportsApplyOnly, engineSupportsApplyRestoreTarget, engineSupportsCommandFlag, undoPreviewBlock } from './lib/apply-capabilities';
+import { rollbackNewestRun } from './lib/rollback-newest-run';
 import { savedDestinationChoices, supportsDestinationChoices } from './lib/destination-choices';
 import { joinLocalPath } from './lib/local-path';
 import {
@@ -76,6 +77,7 @@ import { Loader2, Copy, ChevronDown, ChevronRight, FolderOpen, FileText, CheckCi
 import { cn } from './lib/utils';
 import { useMicroFeedback } from './lib/micro-feedback';
 import { InlineFeedbackPopover } from './components/ui/inline-feedback-popover';
+import { CopyButton } from './components/app/copy-button';
 import { copyText } from './lib/clipboard';
 import { UpdatePrompt } from './components/UpdatePrompt';
 import { AuthPane } from './components/app/auth/auth-pane';
@@ -702,8 +704,6 @@ function AppContent() {
   // Micro-feedback hooks for copy actions
   const diagnosticsCopyFeedback = useMicroFeedback();
   const folderPathCopyFeedback = useMicroFeedback();
-  const artifactPathCopyFeedback = useMicroFeedback();
-  const artifactDiagnosticsCopyFeedback = useMicroFeedback();
   
   // Helper functions to update per-action state
   // CRITICAL: Accept action parameter to avoid stale closure over overviewRunningAction
@@ -1224,11 +1224,15 @@ function AppContent() {
 
   const handleDeleteProfile = async () => {
     if (!deleteProfilePath) return;
+    const name = deleteProfileName;
 
     try {
       const deletedProfile = profiles.find((profile) => profile.path === deleteProfilePath);
-      // Delete both setup and metadata files
-      await deleteProfileFiles(deleteProfilePath);
+      // The native delete removes the setup, its sidecar, and an imported bundle's folder
+      await deleteProfileFiles(deleteProfilePath, profilesDirectory || (await loadProfilesDirectory()) || '');
+      // The choices saved under this path go with the setup; a setup made at the same path later starts clean.
+      // The setup is already gone, so a choice that cannot be cleared is left behind without a message.
+      await savedDestinationChoices(deleteProfilePath, {}).catch(() => undefined);
       if (recentlyImportedProfile?.path === deleteProfilePath) {
         setRecentlyImportedProfile(null);
       }
@@ -1254,6 +1258,9 @@ function AppContent() {
       }
     } catch (err) {
       console.error('Failed to delete profile:', err);
+      showToast(`Couldn't delete ${name}: ${backendErrorMessage(err)}`, 'error', { id: 'profile-delete' });
+      // A setup that is already gone leaves the list.
+      void refreshProfiles();
     }
     setShowDeleteProfileModal(false);
     setDeleteProfilePath('');
@@ -3337,11 +3344,10 @@ function AppContent() {
               onRollbackRun={isUnixHost(hostOs) ? async (runId, dryRun) => {
                 setIsRunning(true);
                 try {
-                  return await runEndstateOnce<EndstateEnvelope<EndstateRollbackData>>(
-                    settings,
-                    'rollback',
-                    ['--run-id', runId, '--enable-restore', dryRun ? '--dry-run' : '--confirm'],
-                  );
+                  const rollback = (args: string[]) => runEndstateOnce<EndstateEnvelope<EndstateRollbackData>>(settings, 'rollback', args);
+                  return runId
+                    ? await rollback(['--run-id', runId, '--enable-restore', dryRun ? '--dry-run' : '--confirm'])
+                    : await rollbackNewestRun(rollback, dryRun);
                 } finally {
                   setIsRunning(false);
                 }
@@ -3662,7 +3668,7 @@ function AppContent() {
           profile?: string;
           status: 'success' | 'partial' | 'failed' | 'unknown';
           summary: { installed?: number; alreadyPresent?: number; failed?: number; captured?: number };
-          artifactPaths?: { logFile?: string; eventsFile?: string; bundleDir?: string };
+          artifactPaths?: { logFile?: string; eventsFile?: string; bundleDir?: string; diagnosticsFile?: string };
         }> = [];
         
         // Add from lifecycle state - include artifactPaths directly
@@ -3764,7 +3770,13 @@ function AppContent() {
                 failed: summary.counts?.failed,
                 captured: summary.counts?.captured,
               },
-              artifactPaths: { ...summary.artifactPaths, bundleDir: bundle.directory },
+              // A saved run's files sit in its own folder, so a summary that names none still has them.
+              artifactPaths: {
+                logFile: bundle.logPath,
+                ...summary.artifactPaths,
+                bundleDir: bundle.directory,
+                diagnosticsFile: bundle.diagnosticsPath,
+              },
             }))
           : lifecycleRuns;
         const recentRunsCount = saved
@@ -3976,6 +3988,12 @@ function AppContent() {
                                         Open folder
                                       </Button>
                                     )}
+                                    {!isTauriRuntime() && run.artifactPaths.bundleDir && (
+                                      <CopyButton read={() => run.artifactPaths!.bundleDir!}>
+                                        <Copy className="h-3 w-3" />
+                                        Copy path
+                                      </CopyButton>
+                                    )}
                                   </div>
                                 )}
                               </>
@@ -3986,6 +4004,14 @@ function AppContent() {
                             )}
                           </div>
                           )}
+                          {run.artifactPaths?.diagnosticsFile && (
+                            <div className="pt-2">
+                              <CopyButton read={() => invoke<string>('read_text_file', { path: run.artifactPaths!.diagnosticsFile! })}>
+                                <FileText className="h-3 w-3" />
+                                Copy diagnostics
+                              </CopyButton>
+                            </div>
+                          )}
                         </div>
                       </details>
                     ))}
@@ -3995,131 +4021,6 @@ function AppContent() {
                 ) : null}
               </CardContent>
             </Card>
-            
-            {/* Persisted Run Artifacts */}
-            {typeof savedRuns === 'object' && savedRuns !== null && savedRuns.runs.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Run Artifacts</CardTitle>
-                  <CardDescription className="text-xs" data-testid="run-artifacts-count">
-                    {runCountLabel(Math.min(savedRuns.runs.length, 10), savedRuns.total)}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {savedRuns.runs.slice(0, 10).map(({ bundle, summary }) => (
-                      <details key={bundle.runId} className="group border border-border rounded-lg">
-                        <summary className="flex items-center justify-between p-2 cursor-pointer hover:bg-muted/50">
-                          <div className="flex items-center gap-2">
-                            <div className={`w-2 h-2 rounded-full ${
-                              summary.outcome === 'success' ? 'bg-success' : 
-                              summary.outcome === 'partial' || summary.outcome === 'unknown' ? 'bg-warning' : 'bg-destructive'
-                            }`} />
-                            <span className="text-sm font-medium">{runKindLabel(summary.mode)}</span>
-                            {summary.outcome === 'unknown' && <span className="text-xs text-muted-foreground">Outcome unknown</span>}
-                            {summary.profileName && (
-                              <span className="text-xs text-muted-foreground">• {summary.profileName}</span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <span>{formatRelativeTime(summary.timestamp)}</span>
-                            <ChevronRight className="h-3 w-3 group-open:rotate-90 transition-transform" />
-                          </div>
-                        </summary>
-                        <div className={`px-2 pb-2 pt-1 bg-muted/30 ${settings.showDetails ? 'border-t border-border' : ''}`}>
-                          {/* Details disclosure - only shown when setting enabled */}
-                          {settings.showDetails && (
-                            <details className="mb-2">
-                              <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">
-                                Details
-                              </summary>
-                              <div className="mt-1 p-2 bg-muted/50 rounded text-xs font-mono space-y-1">
-                                <div><span className="text-muted-foreground">Run ID:</span> {summary.runId}</div>
-                                <div><span className="text-muted-foreground">Log path:</span> {summary.artifactPaths?.logFile || bundle.logPath}</div>
-                                <div><span className="text-muted-foreground">Events path:</span> {summary.artifactPaths?.eventsFile || 'N/A'}</div>
-                              </div>
-                            </details>
-                          )}
-                          <div className="flex flex-wrap gap-2 mt-1">
-                            {/* View log button - opens log viewer modal - gated behind showDetails */}
-                            {settings.showDetails && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs gap-1"
-                                onClick={() => {
-                                  const logPath = summary.artifactPaths?.logFile || bundle.logPath;
-                                  openLogViewer(logPath, `${runKindLabel(summary.mode)} Log`);
-                                }}
-                              >
-                                <FileText className="h-3 w-3" />
-                                View log
-                              </Button>
-                            )}
-                            {isTauriRuntime() && settings.showDetails && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs gap-1"
-                                onClick={async () => {
-                                  try {
-                                    await openFolder(bundle.directory);
-                                  } catch (err) {
-                                    console.error('Failed to open folder:', err);
-                                  }
-                                }}
-                              >
-                                <FolderOpen className="h-3 w-3" />
-                                Open folder
-                              </Button>
-                            )}
-                            {!isTauriRuntime() && settings.showDetails && (
-                              <Button
-                                ref={artifactPathCopyFeedback.buttonRef}
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs gap-1 relative"
-                                onClick={async () => {
-                                  await artifactPathCopyFeedback.triggerAsync(
-                                    () => copyText(bundle.directory),
-                                    'Copied',
-                                    'Copy failed'
-                                  );
-                                }}
-                              >
-                                <Copy className="h-3 w-3" />
-                                Copy path
-                                <InlineFeedbackPopover feedback={artifactPathCopyFeedback.feedback} />
-                              </Button>
-                            )}
-                            <Button
-                              ref={artifactDiagnosticsCopyFeedback.buttonRef}
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs gap-1 relative"
-                              onClick={async () => {
-                                await artifactDiagnosticsCopyFeedback.triggerAsync(
-                                  async () => {
-                                    const content = await invoke<string>('read_text_file', { path: bundle.diagnosticsPath });
-                                    await copyText(content);
-                                  },
-                                  'Copied',
-                                  'Copy failed'
-                                );
-                              }}
-                            >
-                              <FileText className="h-3 w-3" />
-                              Copy diagnostics
-                              <InlineFeedbackPopover feedback={artifactDiagnosticsCopyFeedback.feedback} />
-                            </Button>
-                          </div>
-                        </div>
-                      </details>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
             
             {/* Web mode notice */}
             {!isTauriRuntime() && (

@@ -29,13 +29,37 @@ describe('SetupRunControls undo', () => {
     expect(screen.queryByRole('button', { name: 'Confirm undo' })).toBeNull();
   });
 
-  it('warns that a generation switch removes more than the listed packages before it offers confirmation', async () => {
-    await openPreview(async () => rollbackResult(true, { toNative: 'previous' }));
-    expect(await screen.findByText(/removes packages that this preview does not name/)).toBeInTheDocument();
+  it('says the packages return to their state before the setup, not a generation name, and claims no removal it cannot name', async () => {
+    // "empty" is the engine's native generation name for the state before the first package.
+    await openPreview(async () => rollbackResult(true, { toNative: 'empty' }));
+    expect(await screen.findByText('Packages return to their state before this setup')).toBeInTheDocument();
+    expect(screen.queryByText(/generation/i)).toBeNull();
+    expect(screen.queryByText(/^To remove/)).toBeNull();
+    expect(screen.queryByText(/does not name/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm undo' })).toBeInTheDocument();
   });
 
-  it('names the packages a generation switch removes by app, and drops the caveat that said it could not', async () => {
+  it('says the packages returned after a confirmed undo, with no new generation number', async () => {
+    await openPreview(async dryRun => rollbackResult(true, { dryRun, toNative: dryRun ? 'empty' : '2', removedRefs: ['ripgrep'], removedPackages: [{ ref: 'ripgrep' }] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm undo' }));
+    expect(await screen.findByText('Packages returned to their state before this setup')).toBeInTheDocument();
+    expect(screen.getByText('Removed · ripgrep')).toBeInTheDocument();
+    expect(screen.queryByText(/generation/i)).toBeNull();
+  });
+
+  it('shows a package\'s ref, never its manifest id, when the run names no app for it', async () => {
+    const onRollback = async () => rollbackResult(true, {
+      toNative: 'previous',
+      removedRefs: ['org.example.Editor'],
+      removedPackages: [{ id: 'editor', ref: 'org.example.Editor' }],
+    });
+    renderWithProviders(<SetupRunControls onRollback={onRollback} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Preview undo' }));
+    expect(await screen.findByText('To remove · org.example.Editor')).toBeInTheDocument();
+    expect(screen.queryByText('To remove · editor')).toBeNull();
+  });
+
+  it('names the packages a generation switch removes by app', async () => {
     const actions = [{ id: 'codium', ref: 'com.vscodium.codium', name: 'VSCodium', status: 'to_install' }];
     const onRollback = async () => rollbackResult(true, {
       toNative: 'previous',
@@ -47,13 +71,7 @@ describe('SetupRunControls undo', () => {
     expect(await screen.findByText('To remove · VSCodium')).toBeInTheDocument();
     expect(screen.getByText('To remove · nixpkgs#ripgrep')).toBeInTheDocument();
     expect(screen.getAllByText(/^To remove/)).toHaveLength(2);
-    expect(screen.queryByText(/removes packages that this preview does not name/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Confirm undo' })).toBeInTheDocument();
-  });
-
-  it('keeps the caveat when a preview from an older engine names no removed packages', async () => {
-    await openPreview(async () => rollbackResult(true, { toNative: 'previous', removedPackages: [] }));
-    expect(await screen.findByText(/removes packages that this preview does not name/)).toBeInTheDocument();
   });
 
   it('does not repeat the apply note about the user bin folder on the undo card', async () => {
@@ -167,6 +185,24 @@ describe('SetupRunControls verify', () => {
     expect(await screen.findByText('Verification complete, 2 not checked')).toBeInTheDocument();
     expect(screen.getByText(/Player · Not checked · You chose to skip this app\./)).toBeInTheDocument();
     expect(screen.getByText(/Settings restoration is off\./)).toBeInTheDocument();
+  });
+
+  it('names a verified setting by the app that owns its module in this run', async () => {
+    const verify = async () => ({
+      success: true,
+      envelope: {
+        schemaVersion: '1.0', cliVersion: 'test', command: 'verify', runId: 'run', timestampUtc: '2026-12-21T00:00:00Z', success: true,
+        data: {
+          summary: { total: 1, pass: 1, fail: 0, skipped: 0 },
+          results: [{ type: 'setting', id: 'editor.fontSize', name: 'apps.vscodium', status: 'pass' }],
+        },
+      },
+    }) as never;
+    const settings = [{ appId: 'vscodium-1', moduleId: 'apps.vscodium', id: 'editor.fontSize', class: 'exact', status: 'applied' }];
+    renderWithProviders(<SetupRunControls onVerify={verify} settings={settings} actions={[{ id: 'vscodium-1', name: 'VSCodium', status: 'installed' }]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Verify setup' }));
+    expect(await screen.findByText('VSCodium · editor.fontSize')).toBeInTheDocument();
+    expect(screen.queryByText(/apps\.vscodium/)).toBeNull();
   });
 
   it('counts the apps the check passed on one line and names the ones that need attention', async () => {

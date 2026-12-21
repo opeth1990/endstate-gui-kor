@@ -71,14 +71,15 @@ import { ProfileCloudBadge } from '@/components/app/backup/profile-cloud-badge';
 import { profileKeyFor } from '@/lib/profile-key';
 import { ProfileStorageChip } from '@/components/app/backup/profile-storage-chip';
 import { CommandWarningList } from '@/components/app/command-warning-list';
-import { DestinationSetupDetails, SetupSettingResults } from './destination-setup-details';
+import { DestinationSetupDetails, SetupSettingResults, settingAppName } from './destination-setup-details';
 import { SetupRunControls } from './setup-run-controls';
 import { mergeDestinationChoice } from '@/lib/destination-choices';
 import { undoRefusal, type UndoRefusal } from '@/lib/undo-refusal';
 import { useOneRun } from '@/lib/use-one-run';
+import { rollbackFoundNoRun, rollbackHasChanges, type RollbackResult } from '@/lib/rollback-newest-run';
 
 type SetupPhase = 'browse' | 'previewing' | 'preview-done' | 'applying' | 'apply-done' | 'error'
-  | 'undo-checking' | 'undo-confirm' | 'undo-empty' | 'undo-running' | 'undo-done' | 'undo-error';
+  | 'undo-checking' | 'undo-confirm' | 'undo-rollback' | 'undo-empty' | 'undo-running' | 'undo-done' | 'undo-error';
 
 /**
  * A filter chip's classes for a row status colour, so a chip matches the rows
@@ -206,7 +207,9 @@ function setupRestoreModules(preview: PreviewResult | null): RestoreModuleRef[] 
   const modules = new Map((preview?.restoreModulesAvailable ?? []).map(module => [module.id, module]));
   for (const setting of preview?.settings ?? []) {
     const id = setting.moduleId;
-    if (isSelectableSetting(setting) && id && !modules.has(id)) modules.set(id, { id, displayName: id });
+    if (isSelectableSetting(setting) && id && !modules.has(id)) {
+      modules.set(id, { id, displayName: settingAppName(setting, preview?.actions) ?? id });
+    }
   }
   return [...modules.values()];
 }
@@ -407,7 +410,8 @@ export interface SetupFlowProps {
   onUndoExecute?: () => Promise<EngineExecResult<EndstateEnvelope<EndstateRevertData>>>;
   onUndoComplete?: (data: EndstateRevertData) => void;
   onVerifyRun?: (profile: DiscoveredProfile, choicesPath?: string, onlyAppIds?: string[], restoredModules?: string[]) => Promise<EngineExecResult<EndstateEnvelope<EndstateVerifyData>>>;
-  onRollbackRun?: (runId: string, dryRun: boolean) => Promise<EngineExecResult<EndstateEnvelope<EndstateRollbackData>>>;
+  /** Undo one setup run's apps and settings; without a run id, the newest outstanding run. */
+  onRollbackRun?: (runId: string | undefined, dryRun: boolean) => Promise<EngineExecResult<EndstateEnvelope<EndstateRollbackData>>>;
   pendingUndo?: boolean;
   onPendingUndoConsumed?: () => void;
   /** Increment to reset internal state (used when parent keeps component mounted) */
@@ -520,6 +524,8 @@ export function SetupFlow({
   // Undo flow state
   const [undoDryRunData, setUndoDryRunData] = useState<EndstateRevertData | null>(null);
   const [undoExecuteData, setUndoExecuteData] = useState<EndstateRevertData | null>(null);
+  // The newest setup run's undo preview, when the restore journal has nothing but the package history does.
+  const [undoRollbackPreview, setUndoRollbackPreview] = useState<RollbackResult | null>(null);
   const [undoError, setUndoError] = useState('');
   // Where the files a failed live undo had already replaced were backed up, when the engine says.
   const [undoErrorBackup, setUndoErrorBackup] = useState<string | null>(null);
@@ -916,6 +922,7 @@ export function SetupFlow({
     selectedAppIdsProfileRef.current = null;
     setUndoDryRunData(null);
     setUndoExecuteData(null);
+    setUndoRollbackPreview(null);
     setUndoError('');
     setUndoErrorBackup(null);
     setUndoRefusalCopy(null);
@@ -928,6 +935,7 @@ export function SetupFlow({
     setPhase('undo-checking');
     setUndoDryRunData(null);
     setUndoExecuteData(null);
+    setUndoRollbackPreview(null);
     setUndoError('');
     setUndoErrorBackup(null);
     setUndoRefusalCopy(null);
@@ -950,6 +958,15 @@ export function SetupFlow({
       const envelope = result.envelope as EndstateEnvelope<EndstateRevertData>;
       const data = envelope.data;
       if (!data.revertedRestoreRunId) {
+        // The restore journal holds only files restored by a copy. A setup whose settings went through
+        // the package generation has its undo in the rollback, so the answer is not "nothing" yet.
+        const rollback = onRollbackRun ? await onRollbackRun(undefined, true) : null;
+        // A refusal that is not "no outstanding run" still names an undo that exists, so the card shows it.
+        if (rollback && (rollbackHasChanges(rollback) || (rollback.envelope?.success !== true && !rollbackFoundNoRun(rollback)))) {
+          setUndoRollbackPreview(rollback);
+          setPhase('undo-rollback');
+          return;
+        }
         setPhase('undo-empty');
         return;
       }
@@ -1038,6 +1055,8 @@ export function SetupFlow({
             <p className="text-sm text-muted-foreground mt-0.5">
               {phase === 'browse'
                 ? 'Import a saved setup or choose a profile to install your apps'
+                : phase === 'undo-rollback'
+                ? 'Undo the apps and settings from your last setup'
                 : phase.startsWith('undo')
                 ? 'Undo settings changes from your last setup'
                 : `Setting up from ${selectedProfile?.displayName || selectedProfile?.name || 'profile'}`}
@@ -2018,7 +2037,7 @@ export function SetupFlow({
 
                 {!runUndone && <CommandWarningList warnings={applyResult.warnings} />}
                 {!runUndone && <DestinationSetupDetails actions={applyResult.actions} />}
-                {!runUndone && <SetupSettingResults items={applyResult.settings} />}
+                {!runUndone && <SetupSettingResults items={applyResult.settings} actions={applyResult.actions} />}
                 {restoreIntent === 'apps-and-settings' && (applyResult.configResolutions?.length ?? 0) > 0 && (
                   <ConfigResolutionList
                     resolutions={applyResult.configResolutions ?? []}
@@ -2278,6 +2297,7 @@ export function SetupFlow({
                     onRollback={onRollbackRun ? dryRun => onRollbackRun(applyResult.stateRunId!, dryRun) : undefined}
                     onUndone={() => setUndoneRunId(applyResult.stateRunId ?? null)}
                     actions={applyResult.actions}
+                    settings={applyResult.settings}
                   />
                 )}
                 <div className="flex items-center gap-3 mt-6">
@@ -2320,6 +2340,39 @@ export function SetupFlow({
                       Looking for settings changes from your last setup
                     </p>
                   </div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
+
+        {/* Undo: the newest setup run's apps and settings, previewed by its rollback */}
+        {phase === 'undo-rollback' && undoRollbackPreview && (
+          <motion.div
+            key="undo-rollback"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={transition}
+          >
+            <Card className="border-l-2 border-l-amber-500/50">
+              <CardContent className="py-6 px-6">
+                <div className="flex items-center gap-3">
+                  <RotateCcw className="h-5 w-5 text-amber-500" />
+                  <div>
+                    <p className="text-sm font-medium">Undo your last setup</p>
+                  </div>
+                </div>
+                <SetupRunControls
+                  initialRollback={undoRollbackPreview}
+                  onRollback={dryRun => onRollbackRun!(undefined, dryRun)}
+                  actions={applyResult?.actions}
+                  settings={applyResult?.settings}
+                />
+                <div className="mt-6">
+                  <Button variant="ghost" onClick={handleBackToProfiles}>
+                    Back to profiles
+                  </Button>
                 </div>
               </CardContent>
             </Card>

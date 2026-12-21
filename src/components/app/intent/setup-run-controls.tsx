@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { EngineExecResult } from '@/lib/engine-exec';
-import type { ApplyAction, EndstateEnvelope, EndstateRollbackData, EndstateVerifyData } from '@/types';
-import { SetupSettingResults, reasonText } from './destination-setup-details';
+import type { ApplyAction, EndstateEnvelope, EndstateRollbackData, EndstateVerifyData, PortableSettingResult } from '@/types';
+import { SetupSettingResults, reasonText, settingAppName } from './destination-setup-details';
 import { useOneRun } from '@/lib/use-one-run';
 
 type CheckResult<T> = EngineExecResult<EndstateEnvelope<T>>;
@@ -22,26 +22,30 @@ function appVerdict(item: VerifyItem): string {
   return item.message || 'Check failed';
 }
 
-export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
+export function SetupRunControls({ onVerify, onRollback, onUndone, actions, settings, initialRollback }: {
   onVerify?: () => Promise<CheckResult<EndstateVerifyData>>;
   onRollback?: (dryRun: boolean) => Promise<CheckResult<EndstateRollbackData>>;
   /** Called once a confirmed undo has reversed the run, so the screen can stop describing it as installed. */
   onUndone?: () => void;
   /** The run's apps, to name the packages that undo lists by reference. */
   actions?: ApplyAction[];
+  /** The run's settings: a verify row names only its module, and these say which app owns that module. */
+  settings?: PortableSettingResult[];
+  /** An undo preview the screen already fetched, shown as if the person had asked for it here. */
+  initialRollback?: CheckResult<EndstateRollbackData>;
 }) {
   const [pending, setPending] = useState('');
   const oneRun = useOneRun();
   const working = pending !== '';
   const [checked, setChecked] = useState<CheckResult<EndstateVerifyData> | null>(null);
-  const [rollback, setRollback] = useState<CheckResult<EndstateRollbackData> | null>(null);
+  const [rollback, setRollback] = useState<CheckResult<EndstateRollbackData> | null>(initialRollback ?? null);
   const [error, setError] = useState('');
   const [previewed, setPreviewed] = useState(true);
   const data = rollback?.envelope?.data;
   const canConfirm = rollback?.envelope?.success === true && data?.dryRun === true && !data.partial;
   const finished = data?.dryRun === false;
   const undone = !!rollback && undoCompleted(rollback);
-  // The app's id names it best; a package ref is the fallback, then the ref itself.
+  // The run's app name when the screen has it, else the package's own ref. A manifest id is never shown: it names nothing a person knows.
   const packageName = (ref: string, id?: string) =>
     (id ? actions?.find(action => action.id === id)?.name : undefined) || actions?.find(action => action.ref === ref)?.name || ref;
   const removedPackages = data?.removedPackages ?? [];
@@ -54,6 +58,11 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
   const verification = checked?.envelope;
   const summary = verification?.data?.summary;
   const items = verification?.data?.results;
+  // A verify row names its module, so the app that owns that module in this run names the row instead.
+  const verifiedSettings = items?.filter(item => item.type === 'setting').map(item => {
+    const owner = settings?.find(setting => setting.moduleId === item.name);
+    return { ...item, name: (owner && settingAppName(owner, actions)) || item.name };
+  });
   const failed = items?.filter(item => item.status === 'fail');
   // Settings have their own list below; every other result that did not pass is named here.
   const unsettled = items?.filter(item => item.type !== 'setting' && item.status !== 'pass');
@@ -121,7 +130,7 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
           ))}
           {passedApps > 0 && <p>{passedApps} {passedApps === 1 ? 'app' : 'apps'} passed</p>}
           {checked.envelope?.error && <p>{checked.envelope.error.message}</p>}
-          <SetupSettingResults items={checked.envelope?.data?.results?.filter(item => item.type === 'setting')} />
+          <SetupSettingResults actions={actions} items={verifiedSettings} />
         </div>
       )}
       {rollback && (
@@ -132,12 +141,12 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions }: {
           {rollback.envelope?.error && <p role="alert">{rollback.envelope.error.message}</p>}
           {data?.warning && <p>{data.warning}</p>}
           {undoWarnings?.map(warning => <p key={warning.code}>{warning.message}</p>)}
-          {data?.toNative && <p>Package generation {data.toNative}</p>}
-          {canConfirm && data?.toNative && removedPackages.length === 0 && <p>The package generation switch removes packages that this preview does not name.</p>}
+          {/* The engine's native generation names (a number, "previous", "empty") mean nothing to a person; the rows below name each removal. */}
+          {data?.toNative && !data.partial && <p>{data.dryRun ? 'Packages return to their state before this setup' : 'Packages returned to their state before this setup'}</p>}
           {removedPackages.map(item => <p key={item.ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(item.ref, item.id)}</p>)}
           {data?.removedRefs?.filter(ref => !namedRefs.has(ref)).map(ref => <p key={ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(ref)}</p>)}
           {data?.failedRefs?.map(ref => <p key={ref}>{data?.dryRun ? 'Cannot remove' : 'Failed to remove'} · {packageName(ref)}</p>)}
-          <SetupSettingResults items={data?.settings} undo />
+          <SetupSettingResults actions={actions} items={data?.settings} undo />
           {canConfirm && (
             <div className="flex flex-wrap gap-2">
               <Button variant="danger" disabled={working} onClick={() => void undo(false)}>Confirm undo</Button>
