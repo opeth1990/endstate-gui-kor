@@ -1055,7 +1055,7 @@ export function SetupFlow({
         disabled={profileImportActive || phase === 'previewing' || phase === 'applying' || phase === 'undo-checking' || phase === 'undo-running'}
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        {phase === 'browse' ? 'Back' : 'Back to profiles'}
+        {phase === 'browse' ? '뒤로' : '프로필 목록으로'}
       </NavButton>
 
       {/* Flow header */}
@@ -1065,13 +1065,13 @@ export function SetupFlow({
             <Download className="h-6 w-6 text-green-500" />
           </div>
           <div>
-            <h2 className="text-2xl font-semibold">Set up this computer</h2>
+            <h2 className="text-2xl font-semibold">이 컴퓨터 설정하기</h2>
             <p className="text-sm text-muted-foreground mt-0.5">
               {phase === 'browse'
-                ? 'Import a saved setup or choose a profile to install your apps'
+                ? '저장된 설정 파일을 가져오거나 프로필을 선택해 앱을 설치합니다'
                 : phase.startsWith('undo')
-                ? 'Undo the changes from your last setup'
-                : `Setting up from ${selectedProfile?.displayName || selectedProfile?.name || 'profile'}`}
+                ? '마지막 설정 변경 사항을 되돌립니다'
+                : `${selectedProfile?.displayName || selectedProfile?.name || '프로필'}에서 설정하는 중`}
             </p>
           </div>
         </div>
@@ -1127,12 +1127,12 @@ export function SetupFlow({
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium">
-                        Restore from {backupServiceName}
+                        {backupServiceName}에서 복원
                       </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {cloudBackupIndex.size === 1
-                          ? '1 backup available in the cloud — pull it to this machine.'
-                          : `${cloudBackupIndex.size} backups available in the cloud — pick one to pull.`}
+                          ? '클라우드에 1개의 백업이 있습니다 — 이 컴퓨터로 가져옵니다.'
+                          : `클라우드에 ${cloudBackupIndex.size}개의 백업이 있습니다 — 가져올 항목을 선택하세요.`}
                       </p>
                     </div>
                     <Download className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -1148,9 +1148,9 @@ export function SetupFlow({
                   role="status"
                   data-testid="profile-import-progress"
                 >
-                  <p className="text-sm font-medium text-green-500">Importing profile…</p>
+                  <p className="text-sm font-medium text-green-500">프로필 가져오는 중…</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Validating and adding it to your setup list.
+                    파일을 검증하고 설정 목록에 추가하고 있습니다.
                   </p>
                 </div>
               )}
@@ -1168,19 +1168,19 @@ export function SetupFlow({
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-medium">
                   {profiles.length > 0
-                    ? `${profiles.length} ${profiles.length === 1 ? 'profile' : 'profiles'} available`
+                    ? `사용 가능한 프로필 ${profiles.length}개`
                     : profilesReadError
-                      ? "Couldn't read your profiles folder"
-                      : 'No profiles found'}
+                      ? "프로필 폴더를 읽을 수 없습니다"
+                      : '찾은 프로필 없음'}
                 </h3>
                 <div className="flex items-center gap-2">
                   <Button variant="ghost" size="sm" onClick={onOpenProfilesFolder}>
                     <FolderOpen className="h-3.5 w-3.5 mr-1.5" />
-                    Open folder
+                    폴더 열기
                   </Button>
                   <Button variant="ghost" size="sm" onClick={handleRefresh} disabled={refreshing || interactionBlocked}>
                     <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-                    Refresh
+                    새로 고침
                   </Button>
                   {onUndoDryRun && (
                     <Button variant="ghost" size="sm" onClick={handleStartUndo} disabled={interactionBlocked}>
@@ -1230,10 +1230,10 @@ export function SetupFlow({
                               <p className="text-sm font-medium truncate leading-5">
                                 {profile.displayName || profile.name}
                               </p>
-                              {onlineOnly && <span className="text-xs text-muted-foreground">Online-only</span>}
+                              {onlineOnly && <span className="text-xs text-muted-foreground">온라인 전용</span>}
                               {isRecentlyImported && (
                                 <span className="rounded border border-green-500/30 bg-green-500/10 px-1.5 py-0.5 text-[10px] font-medium text-green-500">
-                                  Imported
+                                  가져옴
                                 </span>
                               )}
                               <ProfileStorageChip
@@ -1256,7 +1256,7 @@ export function SetupFlow({
                                 />
                               </p>
                             )}
-                            {onlineOnly && <p className="text-xs text-muted-foreground">Make this setup available locally in your sync app to use it.</p>}
+                            {onlineOnly && <p className="text-xs text-muted-foreground">사용하려면 동기화 앱에서 이 파일을 로컬에 다운로드하세요.</p>}
                             <div className="mt-1 flex flex-wrap items-center gap-x-3">
                               {/* Inspection sits with the card's other inline
                                   links rather than the action cluster, so the
@@ -1283,7 +1283,7 @@ export function SetupFlow({
                                 data-testid={`profile-card-${profile.name}-whats-inside`}
                               >
                                 <Info className="h-3 w-3" aria-hidden="true" />
-                                What&apos;s inside
+                                포함된 내용
                               </Button>
                               {!cloudEntry &&
                                 hostedBackupSignedIn &&
@@ -1309,8 +1309,8 @@ export function SetupFlow({
                                   >
                                     <Cloud className="h-3 w-3" aria-hidden="true" />
                                     {hostedBackupProviderKind === 'self-hosted'
-                                      ? 'Back up to self-hosted service'
-                                      : hostedBackupProviderKind === 'endstate-cloud' ? 'Back up to cloud' : 'Back up'}
+                                      ? '자체 호스팅 서비스에 백업'
+                                      : hostedBackupProviderKind === 'endstate-cloud' ? '클라우드에 백업' : '백업'}
                                   </Button>
                                 )}
                             </div>
@@ -1340,7 +1340,7 @@ export function SetupFlow({
                                   handleReviewImportedProfile(profile);
                                 }}
                               >
-                                Review setup
+                                설정 검토
                               </Button>
                             ) : (
                               <Button
@@ -1349,7 +1349,7 @@ export function SetupFlow({
                                 tabIndex={-1}
                                 disabled={onlineOnly || interactionBlocked}
                               >
-                                Select
+                                선택
                               </Button>
                             )}
                           </div>
@@ -1368,13 +1368,11 @@ export function SetupFlow({
                       </p>
                     ) : profilesFolderMissing ? (
                       <p className="text-sm text-muted-foreground" data-testid="profiles-folder-pending">
-                        Your storage folder doesn't exist yet. Endstate creates it when you
-                        save your first setup.
+                        저장 폴더가 아직 없습니다. 첫 설정을 저장하면 자동으로 생성됩니다.
                       </p>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        Drop a zip bundle or manifest file above, or place profile files
-                        in your Profiles folder.
+                        위에 번들 또는 매니페스트 파일을 끌어다 놓거나, 프로필 폴더에 파일을 넣어주세요.
                       </p>
                     )}
                   </CardContent>
@@ -1400,8 +1398,8 @@ export function SetupFlow({
                   <div>
                     <p className="text-sm font-medium">
                       {restoreIntent === 'apps-and-settings'
-                        ? 'Checking settings compatibility...'
-                        : 'Previewing changes...'}
+                        ? '설정 호환성 확인 중...'
+                        : '변경 사항 미리보기 중...'}
                     </p>
                     {setupProgress && (
                       <p className="text-xs text-muted-foreground mt-0.5">
@@ -1450,7 +1448,7 @@ export function SetupFlow({
                     className="mt-4 bg-green-600 text-white"
                   >
                     <Play className="h-4 w-4 mr-2" />
-                    Apply changes
+                    변경 사항 적용
                   </Button>
                 )}
               </CardContent>
@@ -1546,21 +1544,21 @@ export function SetupFlow({
                   )}
                   <div>
                     <p className="text-sm font-medium">
-                      {previewResult.success === false ? 'Preview completed with errors' : 'Preview complete'}
+                      {previewResult.success === false ? '미리보기 완료 (오류 있음)' : '미리보기 완료'}
                     </p>
                     {(settingsCount > 0 || previewResult.appEvents.length === 0) && (
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {previewResult.appEvents.length === 0 && [
-                          displayInstalled > 0 ? `${displayInstalled} to install` : null,
-                          displayPresent > 0 ? `${displayPresent} already present` : null,
-                          previewCounts?.skipped ? `${previewCounts.skipped} skipped` : null,
-                          previewCounts?.failed ? `${previewCounts.failed} failed` : null,
-                          previewCounts?.unknown ? `${previewCounts.unknown} unknown` : null,
+                          displayInstalled > 0 ? `${displayInstalled}개 설치 예정` : null,
+                          displayPresent > 0 ? `${displayPresent}개 이미 설치됨` : null,
+                          previewCounts?.skipped ? `${previewCounts.skipped}개 건너뜀` : null,
+                          previewCounts?.failed ? `${previewCounts.failed}개 실패` : null,
+                          previewCounts?.unknown ? `${previewCounts.unknown}개 알 수 없음` : null,
                         ].filter(Boolean).join(', ')}
                         {previewResult.appEvents.length === 0 && settingsCount > 0 && ' · '}
                         {settingsCount > 0 && (activeSettingsCount > 0
-                          ? `${settingsModulesPhrase(previewSettingIds(previewResult, activeModuleIds))} selected`
-                          : `${settingsModulesPhrase(availableSettingIds)} available`)}
+                          ? `${settingsModulesPhrase(previewSettingIds(previewResult, activeModuleIds))} 선택됨`
+                          : `${settingsModulesPhrase(availableSettingIds)} 사용 가능`)}
                       </p>
                     )}
                   </div>
@@ -1601,7 +1599,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0}
                           className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                         >
-                          {previewAppChipCount} {previewAppChipCount === 1 ? 'app' : 'apps'}
+                          앱 {previewAppChipCount}개
                         </FilterChip>
                       )}
                       {displayInstalled > 0 && (
@@ -1611,7 +1609,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('to_install')}
                           className={`${getColorClasses('action').bg} ${getColorClasses('action').text}`}
                         >
-                          {displayInstalled} to install
+                          설치 예정 {displayInstalled}개
                         </FilterChip>
                       )}
                       {displayPresent > 0 && (
@@ -1621,7 +1619,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('present')}
                           className={chipColorClasses(getPhaseAwareStatus('present', 'preview').color)}
                         >
-                          {displayPresent} present
+                          이미 설치됨 {displayPresent}개
                         </FilterChip>
                       )}
                       {previewSettingsRowCount > 0 && (
@@ -1631,7 +1629,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('settings')}
                           className={`${getColorClasses('success').bg} ${getColorClasses('success').text}`}
                         >
-                          {previewSettingsRowCount} {previewSettingsRowCount === 1 ? 'setting' : 'settings'}
+                          설정 {previewSettingsRowCount}개
                         </FilterChip>
                       )}
                       {previewAppsOnlyCount > 0 && previewSettingsRowCount > 0 && (
@@ -1641,14 +1639,14 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('apps_only')}
                           className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                         >
-                          {previewAppsOnlyCount} without settings
+                          설정 없음 {previewAppsOnlyCount}개
                         </FilterChip>
                       )}
                     </div>
                     {pickerEnabled && (
                       <div className="flex items-center justify-between mb-2" data-testid="app-picker-header">
                         <p className="text-xs text-muted-foreground" data-testid="app-picker-count">
-                          {pickerSelectedCount} of {pickerIds.length} selected
+                          {pickerIds.length}개 중 {pickerSelectedCount}개 선택됨
                         </p>
                         <div className="flex items-center gap-1">
                           <Button
@@ -1659,7 +1657,7 @@ export function SetupFlow({
                             disabled={pickerSelectedCount === pickerIds.length}
                             data-testid="app-picker-select-all"
                           >
-                            Select all
+                            전체 선택
                           </Button>
                           <Button
                             variant="ghost"
@@ -1669,7 +1667,7 @@ export function SetupFlow({
                             disabled={pickerSelectedCount === 0}
                             data-testid="app-picker-select-none"
                           >
-                            Select none
+                            선택 해제
                           </Button>
                         </div>
                       </div>
@@ -1749,7 +1747,7 @@ export function SetupFlow({
                               className={`-mx-2 mb-2 space-y-1 rounded-md border px-2 py-1.5 ${getColorClasses('error').border}`}
                               data-testid="preview-needs-attention"
                             >
-                              <p className="text-[10px] font-medium text-muted-foreground">Needs attention</p>
+                              <p className="text-[10px] font-medium text-muted-foreground">확인 필요</p>
                               {previewFailures.map((event, i) => renderPreviewRow(event, i, true))}
                             </div>
                           )}
@@ -1761,10 +1759,10 @@ export function SetupFlow({
                                 <>
                                   <div className="border-t mt-2 pt-2">
                                     <p className="text-[10px] font-medium text-muted-foreground">
-                                      Settings only — app installation not included
+                                      설정만 포함 — 앱 설치 파일 제외
                                     </p>
                                     <p className="text-[10px] text-muted-foreground mt-0.5 mb-1">
-                                      Endstate can restore these settings, but this profile cannot install the accompanying app.
+                                      이 설정은 복원할 수 있지만, 프로필에 해당 앱 설치 정보가 없습니다.
                                     </p>
                                   </div>
                                   {listConfigOnlyEvents.map((event, i) => renderPreviewRow(event, i))}
@@ -1785,7 +1783,7 @@ export function SetupFlow({
                         className="rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
                         data-testid="settings-restore-off-summary"
                       >
-                        {settingsModulesPhrase(availableSettingIds)} {availableSettingIds.length === 1 ? 'is' : 'are'} available but won&apos;t be restored
+                        {settingsModulesPhrase(availableSettingIds)} 사용 가능 (복원 안 함)
                       </div>
                     )}
                     <RestoreIntentToggle
@@ -1875,7 +1873,7 @@ export function SetupFlow({
                       && settingsCount > 0
                       && selectedModules.length === 0 && (
                       <p className="text-xs text-muted-foreground" data-testid="no-settings-selected-notice">
-                        No settings selected — this will set up apps only.
+                        선택된 설정이 없습니다 — 앱만 설치됩니다.
                       </p>
                     )}
                   </div>
@@ -1903,7 +1901,7 @@ export function SetupFlow({
                     && selectedProfile
                     && restoreIntent === 'apps-and-settings' && (
                       <Button onClick={() => void handlePreview(selectedProfile, 'apps-and-settings')}>
-                        Retry settings preview
+                        설정 미리보기 다시 시도
                       </Button>
                     )}
                   {(previewResult.installed > 0 || activeSettingsCount > 0) && (
@@ -1918,11 +1916,11 @@ export function SetupFlow({
                       className="bg-green-600 hover:bg-green-700 text-white ring-green-600/30 hover:ring-green-600/50"
                     >
                       <Play className="h-4 w-4 mr-2" />
-                      Apply changes
+                      변경 사항 적용
                     </Button>
                   )}
                   <Button variant="ghost" onClick={handleBackToProfiles}>
-                    Back to profiles
+                    프로필 목록으로
                   </Button>
                 </div>
               </CardContent>
@@ -1945,7 +1943,7 @@ export function SetupFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <Loader2 className="h-5 w-5 text-green-500 animate-spin" />
                   <div>
-                    <p className="text-sm font-medium">Applying setup...</p>
+                    <p className="text-sm font-medium">설정 적용 중...</p>
                     {setupProgress && (
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {setupProgress.message}
@@ -2023,11 +2021,11 @@ export function SetupFlow({
                     {!runUndone && applyResult.appEvents.length === 0 && applyDisplayAppCounts.total > 0 && (
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {applyResult.dryRun
-                          ? `${applyDisplayAppCounts.installed} would be installed, ${applyDisplayAppCounts.present} already present`
-                          : `${applyDisplayAppCounts.installed} installed, ${applyDisplayAppCounts.present} already present`}
-                        {applyDisplayAppCounts.failed > 0 ? `, ${applyDisplayAppCounts.failed} failed` : ''}
-                        {applyDisplayAppCounts.skipped > 0 ? `, ${applyDisplayAppCounts.skipped} skipped` : ''}
-                        {applyDisplayAppCounts.unknown > 0 ? `, ${applyDisplayAppCounts.unknown} unknown` : ''}
+                          ? `설치 예정 ${applyDisplayAppCounts.installed}개, 이미 설치됨 ${applyDisplayAppCounts.present}개`
+                          : `설치됨 ${applyDisplayAppCounts.installed}개, 이미 설치됨 ${applyDisplayAppCounts.present}개`}
+                        {applyDisplayAppCounts.failed > 0 ? `, 실패 ${applyDisplayAppCounts.failed}개` : ''}
+                        {applyDisplayAppCounts.skipped > 0 ? `, 건너뜀 ${applyDisplayAppCounts.skipped}개` : ''}
+                        {applyDisplayAppCounts.unknown > 0 ? `, 알 수 없음 ${applyDisplayAppCounts.unknown}개` : ''}
                       </p>
                     )}
                   </div>
@@ -2097,7 +2095,7 @@ export function SetupFlow({
                       && selectedModules.length > 0
                       && moduleId !== undefined
                       && isSelectedConfigModule(moduleId, selectedModules);
-                    if (!wasSelected) return { shortLabel: 'EXCLUDED', color: 'muted' as const, excluded: true };
+                    if (!wasSelected) return { shortLabel: '제외됨', color: 'muted' as const, excluded: true };
                     const status = getPhaseAwareStatusForEvent({ statusKey: event.statusKey || 'present', phase: 'apply', reason: event.reason });
                     return { shortLabel: status.shortLabel, color: status.color, needsAction: status.needsAction, excluded: false };
                   };
@@ -2157,7 +2155,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0}
                           className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                         >
-                          {appCounts.total} {appCounts.total === 1 ? 'app' : 'apps'}
+                          앱 {appCounts.total}개
                         </FilterChip>
                       )}
                       {appCounts.installed > 0 && (() => {
@@ -2171,7 +2169,7 @@ export function SetupFlow({
                             dimmed={activeFilters.size > 0 && !activeFilters.has(installedKey)}
                             className={`${installedColor.bg} ${installedColor.text}`}
                           >
-                            {appCounts.installed} {applyResult.dryRun ? 'to install' : 'installed'}
+                            {applyResult.dryRun ? '설치 예정' : '설치 완료'} {appCounts.installed}개
                           </FilterChip>
                         );
                       })()}
@@ -2182,7 +2180,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('present')}
                           className={chipColorClasses(getPhaseAwareStatus('present', 'apply').color)}
                         >
-                          {appCounts.present} present
+                          이미 설치됨 {appCounts.present}개
                         </FilterChip>
                       )}
                       {appCounts.skipped > 0 && (
@@ -2192,7 +2190,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('skipped')}
                           className={`${getColorClasses('warn').bg} ${getColorClasses('warn').text}`}
                         >
-                          {appCounts.skipped} skipped
+                          건너뜀 {appCounts.skipped}개
                         </FilterChip>
                       )}
                       {appCounts.failed > 0 && (
@@ -2202,7 +2200,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('failed')}
                           className={`${getColorClasses('error').bg} ${getColorClasses('error').text}`}
                         >
-                          {appCounts.failed} failed
+                          실패 {appCounts.failed}개
                         </FilterChip>
                       )}
                       {appCounts.unknown > 0 && (
@@ -2212,7 +2210,7 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('unknown')}
                           className={chipColorClasses('warn')}
                         >
-                          {appCounts.unknown} unknown
+                          알 수 없음 {appCounts.unknown}개
                         </FilterChip>
                       )}
                       {applySettingsTotal > 0 && (
@@ -2224,10 +2222,10 @@ export function SetupFlow({
                             className={applySettingsFailed > 0 ? `${getColorClasses('warn').bg} ${getColorClasses('warn').text}` : `${getColorClasses('success').bg} ${getColorClasses('success').text}`}
                           >
                             {applySettingsFailed > 0
-                              ? `${applySettingsProcessed} ${applySettingsProcessed === 1 ? 'setting' : 'settings'} (${applySettingsFailed} failed)`
+                              ? `설정 ${applySettingsProcessed}개 (${applySettingsFailed}개 실패)`
                               : applyRestoreCounts.restored === applySettingsProcessed
-                              ? `${applySettingsProcessed} ${applySettingsProcessed === 1 ? 'setting' : 'settings'} ${getRestoreUiStatus('restored', { preview: applyResult.dryRun }).countLabel}`
-                              : `${applySettingsProcessed} ${applySettingsProcessed === 1 ? 'setting' : 'settings'}`
+                              ? `설정 ${applySettingsProcessed}개 ${getRestoreUiStatus('restored', { preview: applyResult.dryRun }).countLabel}`
+                              : `설정 ${applySettingsProcessed}개`
                             }
                           </FilterChip>
                         ) : (
@@ -2237,7 +2235,7 @@ export function SetupFlow({
                             dimmed={activeFilters.size > 0 && !activeFilters.has('settings')}
                             className={`${getColorClasses('success').bg} ${getColorClasses('success').text}`}
                           >
-                            {applySettingsTotal} {applySettingsTotal === 1 ? 'setting' : 'settings'}
+                            설정 {applySettingsTotal}개
                           </FilterChip>
                         )
                       )}
@@ -2248,18 +2246,18 @@ export function SetupFlow({
                           dimmed={activeFilters.size > 0 && !activeFilters.has('apps_only')}
                           className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                         >
-                          {applyAppsOnlyCount} without settings
+                          설정 없음 {applyAppsOnlyCount}개
                         </FilterChip>
                       )}
                     </div>
                     {attentionEvents.length > 0 && (
                       <div
                         role="group"
-                        aria-label="Needs attention"
+                        aria-label="확인 필요"
                         className={`-mx-2 mb-2 space-y-1 rounded-md border px-2 py-1.5 ${getColorClasses('error').border}`}
                         data-testid="results-needs-attention"
                       >
-                        <p className="text-[10px] font-medium text-muted-foreground">Needs attention</p>
+                        <p className="text-[10px] font-medium text-muted-foreground">확인 필요</p>
                         {attentionEvents.map((event, i) => renderApplyRow(event, i, { wrap: true }))}
                       </div>
                     )}
@@ -2270,7 +2268,7 @@ export function SetupFlow({
                       {showApplyConfigOnlySection && (
                         <>
                           <div className="border-t mt-2 pt-2">
-                            <p className="text-[10px] font-medium text-muted-foreground mb-1">Settings only</p>
+                            <p className="text-[10px] font-medium text-muted-foreground mb-1">설정만 포함</p>
                           </div>
                           {applyConfigOnlyEvents.map((event, i) => renderApplyRow(event, i))}
                         </>
@@ -2316,7 +2314,7 @@ export function SetupFlow({
                 )}
                 <div className="flex items-center gap-3 mt-6">
                   <Button variant="ghost" disabled={isRunning} onClick={handleBackToProfiles}>
-                    Back to profiles
+                    프로필 목록으로
                   </Button>
                   {onUndoDryRun && !applyResult.dryRun && restoreIntent === 'apps-and-settings' && (applyRestoreCounts.restored > 0 || Object.keys(applyProfileConfigMap).length > 0) && (
                     <Button
@@ -2326,7 +2324,7 @@ export function SetupFlow({
                       className="text-muted-foreground hover:text-foreground"
                     >
                       <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
-                      Undo settings
+                      설정 되돌리기
                     </Button>
                   )}
                 </div>
@@ -2349,9 +2347,9 @@ export function SetupFlow({
                 <div className="flex items-center gap-3">
                   <Loader2 className="h-5 w-5 text-amber-500 animate-spin" />
                   <div>
-                    <p className="text-sm font-medium">Checking for recent changes...</p>
+                    <p className="text-sm font-medium">최근 변경 사항 확인 중...</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Looking for settings changes from your last setup
+                      마지막 설정에서 변경된 항목을 찾고 있습니다
                     </p>
                   </div>
                 </div>
@@ -2374,7 +2372,7 @@ export function SetupFlow({
                 <div className="flex items-center gap-3">
                   <RotateCcw className="h-5 w-5 text-amber-500" />
                   <div>
-                    <p className="text-sm font-medium">Undo your last setup</p>
+                    <p className="text-sm font-medium">마지막 설정 실행 취소</p>
                   </div>
                 </div>
                 <SetupRunControls
@@ -2387,7 +2385,7 @@ export function SetupFlow({
                 />
                 <div className="mt-6">
                   <Button variant="ghost" onClick={handleBackToProfiles}>
-                    Back to profiles
+                    프로필 목록으로
                   </Button>
                 </div>
               </CardContent>
@@ -2409,9 +2407,9 @@ export function SetupFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <Info className="h-5 w-5 text-muted-foreground" />
                   <div>
-                    <p className="text-sm font-medium">Nothing to undo</p>
+                    <p className="text-sm font-medium">되돌릴 항목 없음</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      No recent setup changes found. Undo only works after a setup that changed your settings.
+                      최근 설정 변경 사항이 없습니다. 설정을 변경한 실행 이후에만 되돌릴 수 있습니다.
                     </p>
                   </div>
                 </div>
@@ -2442,9 +2440,9 @@ export function SetupFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <RotateCcw className="h-5 w-5 text-amber-500" />
                   <div>
-                    <p className="text-sm font-medium">Undo settings changes</p>
+                    <p className="text-sm font-medium">설정 변경 사항 되돌리기</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {actionableCount} {actionableCount === 1 ? 'setting' : 'settings'} will be restored to how they were before your last setup
+                      설정 {actionableCount}개가 이전 상태로 복원됩니다
                     </p>
                   </div>
                 </div>
@@ -2466,10 +2464,10 @@ export function SetupFlow({
                 )}
 
                 <p className="text-xs text-amber-500 mb-4">
-                  Undo backs up the current files first, then replaces them.
+                  되돌리기 전에 현재 파일을 먼저 백업한 뒤 교체합니다.
                 </p>
 
-                <DetailsDisclosure title="Details">
+                <DetailsDisclosure title="세부 정보">
                   <div className="space-y-1 text-xs text-muted-foreground">
                     {actionableItems.map((item, idx) => (
                       <div key={`path-${idx}`} className="font-mono truncate" title={item.targetPath}>
@@ -2490,10 +2488,10 @@ export function SetupFlow({
                     onClick={handleExecuteUndo}
                     className="bg-amber-600 hover:bg-amber-700 text-white"
                   >
-                    Undo
+                    되돌리기
                   </Button>
                   <Button variant="ghost" onClick={handleBackToProfiles}>
-                    Cancel
+                    취소
                   </Button>
                 </div>
               </CardContent>
@@ -2516,9 +2514,9 @@ export function SetupFlow({
                 <div className="flex items-center gap-3">
                   <Loader2 className="h-5 w-5 text-amber-500 animate-spin" />
                   <div>
-                    <p className="text-sm font-medium">Undoing changes...</p>
+                    <p className="text-sm font-medium">변경 사항 되돌리는 중...</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Putting your settings back how they were
+                      설정을 이전 상태로 복원하고 있습니다
                     </p>
                   </div>
                 </div>
@@ -2541,20 +2539,20 @@ export function SetupFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <CheckCircle2 className="h-5 w-5 text-green-500" />
                   <div>
-                    <p className="text-sm font-medium">Changes undone</p>
+                    <p className="text-sm font-medium">변경 사항이 되돌려졌습니다</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {undoExecuteData.revertCount} {undoExecuteData.revertCount === 1 ? 'setting' : 'settings'} restored successfully
-                      {undoExecuteData.skipCount > 0 && ` · ${undoExecuteData.skipCount} skipped`}
+                      설정 {undoExecuteData.revertCount}개 복원됨
+                      {undoExecuteData.skipCount > 0 && ` · ${undoExecuteData.skipCount}개 건너뜀`}
                     </p>
                   </div>
                 </div>
                 {undoExecuteData.backupLocation && (
                   <p className="text-xs text-muted-foreground mb-4 break-all">
-                    The files it replaced were backed up to: <span className="font-mono">{undoExecuteData.backupLocation}</span>
+                    교체된 파일의 백업 위치: <span className="font-mono">{undoExecuteData.backupLocation}</span>
                   </p>
                 )}
                 <Button onClick={handleBackToProfiles}>
-                  Done
+                  완료
                 </Button>
               </CardContent>
             </Card>
@@ -2624,7 +2622,7 @@ export function SetupFlow({
                     </Button>
                   )}
                   <Button variant="ghost" onClick={handleBackToProfiles}>
-                    Back to profiles
+                    프로필 목록으로
                   </Button>
                 </div>
               </CardContent>
@@ -2646,7 +2644,7 @@ export function SetupFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <XCircle className="h-5 w-5 text-red-500" />
                   <div>
-                    <p className="text-sm font-medium">Something went wrong</p>
+                    <p className="text-sm font-medium">문제가 발생했습니다</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {errorMessage}
                     </p>
@@ -2662,7 +2660,7 @@ export function SetupFlow({
                     <>
                       {previewResult === null && (
                         <Button onClick={() => void handlePreview(selectedProfile, 'apps-and-settings')}>
-                          Retry settings preview
+                          설정 미리보기 다시 시도
                         </Button>
                       )}
                       <Button
@@ -2674,12 +2672,12 @@ export function SetupFlow({
                           void handlePreview(selectedProfile, 'apps-only');
                         }}
                       >
-                        Continue with apps only
+                        앱만 계속 진행
                       </Button>
                     </>
                   )}
                   <Button variant="secondary" onClick={handleBackToProfiles}>
-                    Back to profiles
+                    프로필 목록으로
                   </Button>
                 </div>
               </CardContent>

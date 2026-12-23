@@ -73,18 +73,18 @@ interface CaptureResult {
 function captureWarningText(warning: CaptureWarning, configModules: readonly CaptureConfigModule[]): string {
   switch (warning.code) {
     case 'store_source_unavailable':
-      return 'Microsoft Store apps could not be included in this capture.';
+      return '이번 캡처에는 Microsoft Store 앱을 포함할 수 없습니다.';
     case 'winget_source_unavailable':
-      return 'Community-repository apps could not be included in this capture.';
+      return '이번 캡처에는 커뮤니티 저장소 앱을 포함할 수 없습니다.';
     case 'store_version_unpinned':
-      return 'Affected Microsoft Store apps will restore to the latest available version rather than the exact captured version.';
+      return '해당 Microsoft Store 앱은 캡처된 버전이 아닌 최신 버전으로 복원됩니다.';
     case 'config_secret_scope_conflict': {
       // The engine message names a registry location, which the default UI
       // never shows; Details keeps the code and the module ID.
       const name = configModules.find((mod) => mod.id === warning.moduleId)?.displayName;
       return name
-        ? `Some ${name} settings were not captured because they may hold private data. Its other settings were captured.`
-        : 'Some settings were not captured because they may hold private data. The other settings were captured.';
+        ? `${name} 설정 중 개인 정보가 포함될 수 있는 일부 항목은 캡처되지 않았습니다. 나머지 설정은 캡처되었습니다.`
+        : '개인 정보가 포함될 수 있는 일부 설정은 캡처되지 않았습니다. 나머지 설정은 캡처되었습니다.';
     }
     default:
       return warning.message;
@@ -371,7 +371,7 @@ export function SaveFlow({
       setResult(transfer ? { ...captureResult, portable: true } : captureResult);
       setPhase('done');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Capture failed');
+      setErrorMessage(err instanceof Error ? err.message : '캡처에 실패했습니다');
       setErrorOrigin('scan');
       setPhase('error');
     }
@@ -410,7 +410,7 @@ export function SaveFlow({
         setPhase(cancelledPhase);
       }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Save failed');
+      setErrorMessage(err instanceof Error ? err.message : '저장에 실패했습니다');
       setErrorOrigin('save');
       setPhase('error');
     }
@@ -480,7 +480,7 @@ export function SaveFlow({
   const packagePhrases = packageCountPhrases(result?.sourceInventoryCounts);
   const holdsApps = !!result && (result.count > 0 || packagePhrases.length === 0);
   const foundPhrase = joinPhrases([
-    ...(holdsApps && result ? [`${result.count} ${result.count === 1 ? 'app' : 'apps'}`] : []),
+    ...(holdsApps && result ? [`앱 ${result.count}개`] : []),
     ...packagePhrases,
   ]);
   const settingsByApp = new Set((result?.apps ?? []).filter(app => app.settingIds?.length).map(app => app.id));
@@ -535,7 +535,7 @@ export function SaveFlow({
         disabled={phase === 'scanning'}
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        Back
+        뒤로
       </NavButton>
 
       {/* Flow header */}
@@ -545,9 +545,9 @@ export function SaveFlow({
             <HardDrive className="h-6 w-6 text-blue-500" />
           </div>
           <div>
-            <h2 className="text-2xl font-semibold">Save this computer</h2>
+            <h2 className="text-2xl font-semibold">이 컴퓨터 저장하기</h2>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Save your apps and settings to a file.
+              앱과 설정을 파일로 저장합니다.
             </p>
           </div>
         </div>
@@ -575,22 +575,22 @@ export function SaveFlow({
             <Card className="border-l-2 border-l-blue-500/50">
               <CardContent className="py-12 px-6 text-center">
                 <p className="text-muted-foreground">
-                  Scan this computer to find installed apps and settings.
+                  이 컴퓨터를 스캔해 설치된 앱과 설정을 찾습니다.
                 </p>
                 <p className="text-sm text-muted-foreground mt-2">
-                  You can save the result to a file.
+                  스캔 결과를 파일로 저장할 수 있습니다.
                 </p>
                 {portableSupported && (
                   <label
                     className="mt-5 mx-auto flex max-w-sm items-start gap-3 text-left text-sm"
-                    title="Saves apps and supported preferences only. Full configuration files stay on this computer."
+                    title="앱과 지원되는 환경설정만 저장합니다. 전체 구성 파일은 이 컴퓨터에 남습니다."
                   >
                     <Checkbox
                       className="mt-1"
                       checked={portable}
                       onCheckedChange={checked => setPortable(checked === true)}
                     />
-                    <span className="font-medium">Move to another operating system</span>
+                    <span className="font-medium">다른 운영체제로 이동</span>
                   </label>
                 )}
                 <Button
@@ -599,7 +599,7 @@ export function SaveFlow({
                   disabled={!engineConnected || isRunning}
                   data-testid="save-flow-start-scan"
                 >
-                  Start scan
+                  스캔 시작
                 </Button>
               </CardContent>
             </Card>
@@ -665,21 +665,21 @@ export function SaveFlow({
                 <div className="flex items-center gap-3 mb-4">
                   <CheckCircle2 className="h-5 w-5 text-blue-500" />
                   <div>
-                    <p className="text-sm font-medium">Scan complete</p>
+                    <p className="text-sm font-medium">스캔 완료</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Found {foundPhrase}
+                      찾은 항목: {foundPhrase}
                       {/* The headline and the cloud invitation count the same
                           captured settings (`capturedSettingIds`), one number
                           per settings group. `settingsToShow` falls back to
                           `configsIncluded` when the engine omits structured
                           `configModules`. The settings chip counts the app rows
                           its filter shows. */}
-                      {appsOnlyTransfer && <> &middot; No portable preferences captured</>}
+                      {appsOnlyTransfer && <> &middot; 캡처된 이식 가능 환경설정 없음</>}
                       {otherPreferencesCount > 0 && (
-                        <> &middot; {otherPreferencesCount} portable {otherPreferencesCount === 1 ? 'preference' : 'preferences'}</>
+                        <> &middot; 이식 가능 환경설정 {otherPreferencesCount}개</>
                       )}
                       {settingsCount > 0 && (
-                        <> &middot; {capturedSettingsPhrase} captured</>
+                        <> &middot; {capturedSettingsPhrase} 캡처됨</>
                       )}
                     </p>
                   </div>
@@ -691,24 +691,24 @@ export function SaveFlow({
                       {autoBackupState === 'backing-up' && (
                         <>
                           <Loader2 className="h-3 w-3 animate-spin text-blue-500" />
-                          <span className="text-muted-foreground">Backing up…</span>
+                          <span className="text-muted-foreground">백업 중…</span>
                         </>
                       )}
                       {autoBackupState === 'backed-up' && (
                         <>
                           <Cloud className="h-3 w-3 text-blue-500" />
-                          <span className="text-blue-600">Backed up</span>
+                          <span className="text-blue-600">백업됨</span>
                         </>
                       )}
                       {autoBackupState === 'paused' && (
-                        <span className="text-warning/90">Backups paused</span>
+                        <span className="text-warning/90">백업 일시 중지됨</span>
                       )}
                     </span>
                   )}
                 </div>
 
                 {visibleWarnings.length > 0 && (
-                  <div className="mt-3 border-t pt-3" aria-label="Capture warnings">
+                  <div className="mt-3 border-t pt-3" aria-label="캡처 경고">
                     <ul className="space-y-2">
                       {visibleWarnings.map((warning, index) => (
                         <li
@@ -730,9 +730,9 @@ export function SaveFlow({
                 {result.apps.length > 0 && (
                   <div className="mt-3 border-t pt-3">
                     <div className="mb-2">
-                      <p className="text-xs font-medium">Apps found on {thisComputer(hostOs)}</p>
+                      <p className="text-xs font-medium">{thisComputer(hostOs)}에서 찾은 앱</p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
-                        These apps are included for setup on another computer.
+                        이 앱들은 다른 컴퓨터에 설정할 때 포함됩니다.
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 mb-2">
@@ -742,7 +742,7 @@ export function SaveFlow({
                         dimmed={activeFilters.size > 0}
                         className={`${getColorClasses('detected').bg} ${getColorClasses('detected').text}`}
                       >
-                        {result.apps.length} {result.apps.length === 1 ? 'app' : 'apps'}
+                        앱 {result.apps.length}개
                       </FilterChip>
                       {appsWithSettingsCount > 0 && (
                         <>
@@ -752,11 +752,11 @@ export function SaveFlow({
                             dimmed={activeFilters.size > 0 && !activeFilters.has('settings')}
                             className={`${getColorClasses('success').bg} ${getColorClasses('success').text}`}
                           >
-                            {appsWithSettingsCount} {appsWithSettingsCount === 1 ? 'setting' : 'settings'}
+                            설정 {appsWithSettingsCount}개
                           </FilterChip>
                           <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                             <Settings2 className={`h-3 w-3 ${getColorClasses('success').text}`} aria-hidden="true" />
-                            Settings captured
+                            설정 캡처됨
                           </span>
                         </>
                       )}
@@ -768,12 +768,12 @@ export function SaveFlow({
                         const displayLabel = app.name || nameByAppId.get(app.id) || formatAppIdentity(app.id);
                         return (
                           <div key={app.id} className="flex items-center gap-2 text-xs pt-0.5" data-capture-app>
-                            <span className={`w-16 flex-shrink-0 text-right font-medium ${colors.text}`}>DETECTED</span>
+                            <span className={`w-16 flex-shrink-0 text-right font-medium ${colors.text}`}>감지됨</span>
                             <span className="w-4 flex-shrink-0 flex justify-center">
                               {hasSettings && (
                                 <Settings2
                                   className={`h-3 w-3 ${getColorClasses('success').text}`}
-                                  aria-label="Settings captured for this app"
+                                  aria-label="이 앱의 설정이 캡처됨"
                                 />
                               )}
                             </span>
@@ -785,11 +785,11 @@ export function SaveFlow({
                                 hasSettings ? getColorClasses('success').text : 'text-muted-foreground'
                               }`}
                             >
-                              {app.settingIds?.length ? app.settingIds.join(', ') : hasSettings ? 'Settings included' : 'App install only'}
+                              {app.settingIds?.length ? app.settingIds.join(', ') : hasSettings ? '설정 포함됨' : '앱 설치만 포함'}
                             </span>
                             {app.source === 'msstore' && (
                               <span
-                                aria-label="Source: Microsoft Store"
+                                aria-label="출처: Microsoft Store"
                                 className="flex-shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
                               >
                                 Microsoft Store
@@ -806,10 +806,10 @@ export function SaveFlow({
                 {configOnlyModules.length > 0 && (
                   <div className="mt-3 border-t pt-3" data-testid="config-only-section">
                     <p className="text-xs font-medium text-muted-foreground">
-                      Settings only — app installation not included
+                      설정만 포함 — 앱 설치 파일 제외
                     </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 mb-2">
-                      Endstate captured these settings, but this backup does not include an app installer.
+                      설정은 캡처되었지만, 이 백업에는 해당 앱 설치 프로그램이 포함되지 않습니다.
                     </p>
                     <div className="space-y-1">
                       {configOnlyModules.map(mod => (
@@ -818,7 +818,7 @@ export function SaveFlow({
                           <span className="truncate">{mod.displayName}</span>
                           {mod.filesCaptured > 0 && (
                             <span className="text-muted-foreground flex-shrink-0">
-                              ({mod.filesCaptured} {mod.filesCaptured === 1 ? 'file' : 'files'})
+                              (파일 {mod.filesCaptured}개)
                             </span>
                           )}
                         </div>
@@ -837,7 +837,7 @@ export function SaveFlow({
                         {SETTINGS_GROUP_COPY[kind].heading}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5 mb-2">
-                        Saved with this setup. On the new {computerNoun(hostOs)}, you choose whether to restore them.
+                        이 설정과 함께 저장됩니다. 새 {computerNoun(hostOs)}에서 복원 여부를 선택할 수 있습니다.
                       </p>
                       <div className="space-y-1">
                         {modules.map(mod => (
@@ -870,12 +870,12 @@ export function SaveFlow({
                     {phase === 'saving' ? (
                       <>
                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Saving...
+                        저장 중...
                       </>
                     ) : (
                       <>
                         <Save className="h-4 w-4 mr-2" />
-                        Save file
+                        파일로 저장
                       </>
                     )}
                   </Button>
@@ -897,8 +897,8 @@ export function SaveFlow({
                     >
                       <Cloud className="h-4 w-4 mr-2" />
                       {hostedBackupProviderKind === 'self-hosted'
-                        ? 'Upload to self-hosted backup'
-                        : hostedBackupProviderKind === 'endstate-cloud' ? 'Push to Endstate Cloud' : 'Upload to backup service'}
+                        ? '자체 호스팅 백업에 업로드'
+                        : hostedBackupProviderKind === 'endstate-cloud' ? 'Endstate Cloud에 업로드' : '백업 서비스에 업로드'}
                     </Button>
                   )}
                   <Button
@@ -906,7 +906,7 @@ export function SaveFlow({
                     onClick={handleScanAgain}
                     disabled={phase === 'saving' || scanCooldown}
                   >
-                    {scanCooldown ? 'Wait...' : 'Scan again'}
+                    {scanCooldown ? '잠시 대기...' : '다시 스캔'}
                   </Button>
                 </div>
               </CardContent>
@@ -928,11 +928,11 @@ export function SaveFlow({
                 <div className="flex items-start gap-3">
                   <CheckCircle2 className="h-5 w-5 text-green-500 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{result.portable ? 'Transfer saved' : 'Backup saved'}</p>
+                    <p className="text-sm font-medium">{result.portable ? '이동용 파일 저장됨' : '백업 저장됨'}</p>
                     {!result.portable && (
-                      <p className="text-xs text-muted-foreground mt-1">Review which apps and settings can be restored on another computer.</p>
+                      <p className="text-xs text-muted-foreground mt-1">다른 컴퓨터에서 어떤 앱과 설정을 복원할 수 있는지 확인하세요.</p>
                     )}
-                    {appsOnlyTransfer && <p className="text-xs text-muted-foreground mt-1">No portable preferences captured</p>}
+                    {appsOnlyTransfer && <p className="text-xs text-muted-foreground mt-1">캡처된 이식 가능 환경설정 없음</p>}
                     {savedPath && (
                       <p className="text-xs text-muted-foreground mt-3 break-all">{savedPath}</p>
                     )}
@@ -940,17 +940,17 @@ export function SaveFlow({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 mt-6">
-                  <Button onClick={onBack}>Back to home</Button>
+                  <Button onClick={onBack}>홈으로 돌아가기</Button>
                   {savedPath && onOpenSavedFolder && (
                     <Button
                       variant="secondary"
                       onClick={() => void onOpenSavedFolder(savedPath)}
                     >
                       <FolderOpen className="h-4 w-4 mr-2" />
-                      Open folder
+                      폴더 열기
                     </Button>
                   )}
-                  <Button variant="ghost" onClick={handleSave}>Save another copy</Button>
+                  <Button variant="ghost" onClick={handleSave}>다른 사본 저장</Button>
                 </div>
 
                 {/* One-time Endstate Cloud invitation. Non-blocking, offered at
@@ -980,19 +980,19 @@ export function SaveFlow({
                         <div className="flex items-start gap-3">
                           <Cloud className="h-5 w-5 mt-0.5 text-primary" aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="text-sm font-medium">Your setup is saved locally</p>
+                            <p className="text-sm font-medium">설정이 로컬에 저장되었습니다</p>
                             <p className="text-xs text-muted-foreground mt-0.5">
                               {joinPhrases([
-                                ...(holdsApps ? [`${result.count} ${result.count === 1 ? 'application' : 'applications'}`] : []),
+                                ...(holdsApps ? [`앱 ${result.count}개`] : []),
                                 ...packagePhrases,
                                 ...settingsModulesParts(capturedSettingIds),
-                              ])} were captured.
+                              ])} 항목이 캡처되었습니다.
                             </p>
                             <p className="text-sm font-medium mt-4">
-                              Keep an encrypted version with Endstate Cloud
+                              Endstate Cloud에 암호화된 버전 보관
                             </p>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              Store protected versions of this setup without managing the backup location yourself.
+                              백업 위치를 직접 관리하지 않고도 보호된 버전을 저장할 수 있습니다.
                             </p>
                           </div>
                         </div>
@@ -1003,7 +1003,7 @@ export function SaveFlow({
                             onClick={handleAcceptCloudInvitation}
                             data-testid="save-flow-cloud-invitation-accept"
                           >
-                            Open Endstate Cloud
+                            Endstate Cloud 열기
                           </Button>
                           <Button
                             type="button"
@@ -1011,13 +1011,13 @@ export function SaveFlow({
                             onClick={dismissCloudInvitation}
                             data-testid="save-flow-cloud-invitation-dismiss"
                           >
-                            Keep it local
+                            로컬에만 보관
                           </Button>
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label="Dismiss Endstate Cloud invitation"
+                            aria-label="Endstate Cloud 안내 닫기"
                             onClick={dismissCloudInvitation}
                           >
                             <X className="h-4 w-4" aria-hidden="true" />
@@ -1047,7 +1047,7 @@ export function SaveFlow({
                   <XCircle className="h-5 w-5 text-red-500" />
                   <div>
                     <p className="text-sm font-medium">
-                      {errorOrigin === 'save' ? 'Save failed' : 'Scan failed'}
+                      {errorOrigin === 'save' ? '저장 실패' : '스캔 실패'}
                     </p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {errorMessage}
@@ -1059,7 +1059,7 @@ export function SaveFlow({
                   onClick={handleRetry}
                   className="mt-2"
                 >
-                  Try again
+                  다시 시도
                 </Button>
               </CardContent>
             </Card>

@@ -4,7 +4,7 @@
  */
 
 /** The action that starts an undo of the last setup, wherever it is offered. */
-export const UNDO_LABEL = 'Undo changes';
+export const UNDO_LABEL = '변경 사항 되돌리기';
 
 /** What of a setup stays after an undo of its apps: nothing, placed files, or not known. */
 export type SetupLeftover = 'nothing' | 'files' | 'unknown';
@@ -37,6 +37,6 @@ export function setupLeftover(
  * nothing of the setup remains; otherwise the verdict says what stays, or that it may.
  */
 export function undoneVerdict(leftover: SetupLeftover): string {
-  if (leftover === 'nothing') return 'Undo complete';
-  return leftover === 'files' ? 'Undo finished, settings files stay' : 'Undo finished, other files may stay';
+  if (leftover === 'nothing') return '실행 취소 완료';
+  return leftover === 'files' ? '실행 취소 완료 (설정 파일은 유지됨)' : '실행 취소 완료 (일부 파일이 남았을 수 있음)';
 }

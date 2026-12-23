@@ -48,7 +48,7 @@ export function CommandWarningList({ warnings, actions }: CommandWarningListProp
 
   return (
     <section
-      aria-label="Command warnings"
+      aria-label="명령 경고"
       className="mt-4 rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3"
     >
       <ul className="space-y-2">

@@ -51,16 +51,16 @@ export const SETTINGS_GROUP_COPY: Record<Exclude<SettingsKind, 'app'>, {
   entry: { singular: string; plural: string };
 }> = {
   windows: {
-    heading: 'Windows settings',
-    singular: 'Windows setting',
-    plural: 'Windows settings',
-    entry: { singular: 'value', plural: 'values' },
+    heading: 'Windows 설정',
+    singular: 'Windows 설정',
+    plural: 'Windows 설정',
+    entry: { singular: '개 값', plural: '개 값' },
   },
   other: {
-    heading: 'Other settings',
-    singular: 'other setting',
-    plural: 'other settings',
-    entry: { singular: 'entry', plural: 'entries' },
+    heading: '기타 설정',
+    singular: '기타 설정',
+    plural: '기타 설정',
+    entry: { singular: '개 항목', plural: '개 항목' },
   },
 };
 
@@ -69,7 +69,7 @@ export const NON_APP_SETTINGS_KINDS = ['windows', 'other'] as const;
 
 export function countSettingsPhrase(kind: Exclude<SettingsKind, 'app'>, count: number): string {
   const copy = SETTINGS_GROUP_COPY[kind];
-  return `${count} ${count === 1 ? copy.singular : copy.plural}`;
+  return `${copy.heading} ${count}개`;
 }
 
 /**
@@ -87,7 +87,7 @@ export function settingIdsOfModules(
 /** Joins phrases as an English list: "a", "a and b", "a, b and c". */
 export function joinPhrases(parts: readonly string[]): string {
   if (parts.length <= 1) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return parts.join(', ');
 }
 
 /**
@@ -101,9 +101,8 @@ export function settingsModulesParts(moduleIds: readonly string[]): string[] {
     .map((kind) => ({ kind, count: moduleIds.filter((id) => settingsKind(id) === kind).length }))
     .filter(({ count }) => count > 0)
     .map(({ kind, count }) => countSettingsPhrase(kind, count));
-  const settingsWord = appCount === 1 ? 'setting' : 'settings';
-  if (nonAppParts.length === 0) return [`${appCount} ${settingsWord}`];
-  return [...(appCount > 0 ? [`${appCount} app ${settingsWord}`] : []), ...nonAppParts];
+  if (nonAppParts.length === 0) return [`설정 ${appCount}개`];
+  return [...(appCount > 0 ? [`앱 설정 ${appCount}개`] : []), ...nonAppParts];
 }
 
 /** The groups of `settingsModulesParts` as one list: "40 app settings and 7 Windows settings". */

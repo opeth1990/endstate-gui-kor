@@ -60,11 +60,11 @@ function registrationBlockText(block: ScheduleRegistrationBlock): { summary: str
     // Always the screen's own line: the engine's remedy for this reason names a deb, and a deb is
     // no install on every system that runs an AppImage.
     return {
-      summary: 'Scheduled checks cannot be turned on from an AppImage.',
-      remedy: 'Install Endstate from a system package or install the command-line tool, then turn this on.',
+      summary: 'AppImage에서는 예약된 확인을 켤 수 없습니다.',
+      remedy: '시스템 패키지나 CLI 도구로 Endstate를 설치한 뒤 다시 켜주세요.',
     };
   }
-  return { summary: 'Scheduled checks cannot be turned on on this computer.', remedy: block.remedy };
+  return { summary: '이 컴퓨터에서는 예약된 확인을 켤 수 없습니다.', remedy: block.remedy };
 }
 
 export function ContinuousProtectionSetting({
@@ -93,18 +93,17 @@ export function ContinuousProtectionSetting({
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col pr-4">
           <span id="continuous-protection-label" className="text-sm font-medium">
-            Check this computer for drift daily
+            매일 이 컴퓨터의 변경 사항 확인
           </span>
           <span className="text-xs text-muted-foreground">
-            Endstate compares this computer against your last saved snapshot
-            every day and flags anything that changed.
+            매일 마지막으로 저장된 스냅샷과 현재 컴퓨터를 비교해 변경된 항목을 표시합니다.
           </span>
           {!manifestAvailable && !registrationBlock && (
             <span
               className="text-xs text-muted-foreground mt-1"
               data-testid="continuous-protection-hint"
             >
-              Save this computer first
+              먼저 이 컴퓨터를 저장하세요
             </span>
           )}
         </div>
@@ -128,7 +127,7 @@ export function ContinuousProtectionSetting({
 
       <div className="flex items-center justify-between gap-4">
         <label htmlFor="continuous-protection-time" className="text-sm text-muted-foreground">
-          Check at
+          확인 시각
         </label>
         <Input
           id="continuous-protection-time"
@@ -147,13 +146,11 @@ export function ContinuousProtectionSetting({
           <div className="flex flex-col pr-4">
             <span id="continuous-protection-autopush-label" className="text-sm font-medium">
               {providerKind === 'self-hosted'
-                ? 'Upload the saved setup to your configured backup service'
-                : providerKind === 'endstate-cloud' ? 'Upload the saved setup to Endstate Cloud' : 'Upload the saved setup to your backup service'}
+                ? '저장된 설정을 구성된 백업 서비스에 업로드'
+                : providerKind === 'endstate-cloud' ? '저장된 설정을 Endstate Cloud에 업로드' : '저장된 설정을 백업 서비스에 업로드'}
             </span>
             <span className="text-xs text-muted-foreground">
-              Each daily check captures a fresh local version when changes are
-              found, then uploads it to {providerKind === 'self-hosted' ? 'your configured backup service' : providerKind === 'endstate-cloud' ? 'Endstate Cloud' : 'your backup service'}. Unchanged setups are
-              never re-uploaded.
+              매일 확인 시 변경 사항이 발견되면 새 로컬 버전을 캡처하여 {providerKind === 'self-hosted' ? '구성된 백업 서비스' : providerKind === 'endstate-cloud' ? 'Endstate Cloud' : '백업 서비스'}에 업로드합니다. 변경되지 않은 설정은 다시 업로드하지 않습니다.
             </span>
           </div>
           <Switch
@@ -167,9 +164,9 @@ export function ContinuousProtectionSetting({
 
       {uploadUncertainArtifactSha256 && onDiscardAmbiguousUpload && (
         <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">
-          <p className="font-medium">An upload may already have been accepted</p>
+          <p className="font-medium">업로드가 이미 수락되었을 수 있습니다</p>
           <p className="mt-1 text-muted-foreground">
-            Check {providerKind === 'endstate-cloud' ? 'Endstate Cloud' : 'your backup service'}, or save a replacement version manually. Automatic retry is paused to avoid duplicates.
+            {providerKind === 'endstate-cloud' ? 'Endstate Cloud' : '백업 서비스'}를 확인하거나 새 버전을 수동으로 저장하세요. 중복 방지를 위해 자동 재시도가 일시 중지되었습니다.
           </p>
           <Button
             type="button"
@@ -179,7 +176,7 @@ export function ContinuousProtectionSetting({
             disabled={busy}
             onClick={() => setDiscardConfirmOpen(true)}
           >
-            Discard ambiguous upload
+            불확실한 업로드 버리기
           </Button>
         </div>
       )}
@@ -187,14 +184,14 @@ export function ContinuousProtectionSetting({
       <Dialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Discard ambiguous upload?</DialogTitle>
+            <DialogTitle>불확실한 업로드를 버리시겠습니까?</DialogTitle>
             <DialogDescription>
-              This removes only the queued upload. Your local capture and scheduled baseline are kept. Check the backup service first if the version may already be there.
+              대기 중인 업로드만 제거됩니다. 로컬 캡처와 예약 기준선은 유지됩니다. 해당 버전이 이미 저장되었는지 백업 서비스에서 먼저 확인하세요.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={() => setDiscardConfirmOpen(false)}>
-              Cancel
+              취소
             </Button>
             <Button
               type="button"
@@ -204,7 +201,7 @@ export function ContinuousProtectionSetting({
                 setDiscardConfirmOpen(false);
               }}
             >
-              Discard upload
+              업로드 버리기
             </Button>
           </DialogFooter>
         </DialogContent>

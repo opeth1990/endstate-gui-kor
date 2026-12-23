@@ -30,7 +30,7 @@ export function RestoreIntentToggle({
   const appSettingsCount = configModuleCount
     - nonAppKinds.reduce((sum, kind) => sum + (nonAppSettingsCounts[kind] ?? 0), 0);
   const parts = [
-    ...(appSettingsCount > 0 ? [`settings for ${appSettingsCount} app${appSettingsCount !== 1 ? 's' : ''}`] : []),
+    ...(appSettingsCount > 0 ? [`앱 ${appSettingsCount}개의 설정`] : []),
     ...nonAppKinds.map((kind) => countSettingsPhrase(kind, nonAppSettingsCounts[kind] ?? 0)),
   ];
 
@@ -40,7 +40,7 @@ export function RestoreIntentToggle({
       data-testid="restore-intent-toggle"
     >
       <p className="text-sm text-muted-foreground">
-        This profile includes {joinPhrases(parts)}
+        이 프로필에 포함된 항목: {joinPhrases(parts)}
       </p>
 
       <RadioGroup
@@ -52,13 +52,13 @@ export function RestoreIntentToggle({
         <div className="flex items-center gap-2">
           <RadioGroupItem value="apps-only" id="restore-apps-only" />
           <label htmlFor="restore-apps-only" className="text-sm cursor-pointer">
-            Install apps only
+            앱만 설치
           </label>
         </div>
         <div className="flex items-center gap-2">
           <RadioGroupItem value="apps-and-settings" id="restore-apps-and-settings" />
           <label htmlFor="restore-apps-and-settings" className="text-sm cursor-pointer">
-            Install apps and restore settings
+            앱 설치 및 설정 복원
           </label>
         </div>
       </RadioGroup>
@@ -66,7 +66,7 @@ export function RestoreIntentToggle({
       {restoreIntent === 'apps-and-settings' && (
         <p className="text-xs text-muted-foreground flex items-center gap-1.5">
           <Shield className="h-3 w-3 flex-shrink-0" />
-          Settings are backed up first. You can revert at any time.
+          기존 설정은 먼저 백업되므로 언제든지 되돌릴 수 있습니다.
         </p>
       )}
     </div>

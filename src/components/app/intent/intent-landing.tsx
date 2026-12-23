@@ -78,7 +78,7 @@ export function IntentLanding({
         </div>
         <h1 className="text-4xl font-bold tracking-tight mb-3">Endstate</h1>
         <p className="text-base text-muted-foreground">
-          What would you like to do?
+          어떤 작업을 하시겠습니까?
         </p>
       </motion.div>
 
@@ -104,9 +104,9 @@ export function IntentLanding({
             <HardDrive className={`h-10 w-10 ${disabled ? 'text-muted-foreground' : 'text-blue-500'}`} />
           </div>
           <div className="space-y-2">
-            <h2 className="text-xl font-semibold">Save this computer</h2>
+            <h2 className="text-xl font-semibold">이 컴퓨터 저장하기</h2>
             <p className="text-sm text-muted-foreground leading-relaxed max-w-[240px]">
-              On your old {computerNoun(hostOs)}: scan your apps and settings, then save everything as a portable file
+              기존 {computerNoun(hostOs)}에서 앱과 설정을 스캔해 휴대용 파일로 저장합니다
             </p>
           </div>
           {/* Chip slot — one chip at a time. Drift (engine-reported, amber)
@@ -123,9 +123,9 @@ export function IntentLanding({
             >
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-500"
-                title={driftCheckedAt ? `Last checked ${driftCheckedAt}` : undefined}
+                title={driftCheckedAt ? `마지막 확인: ${driftCheckedAt}` : undefined}
               >
-                {driftCount} {pluralize(driftCount, 'app')} drifted since your snapshot
+                스냅샷 이후 {driftCount}개 앱 변경됨
               </span>
             </motion.div>
           ) : driftCheckFailing ? (
@@ -138,9 +138,9 @@ export function IntentLanding({
             >
               <span
                 className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground"
-                title={driftCheckedAt ? `Last checked ${driftCheckedAt}` : undefined}
+                title={driftCheckedAt ? `마지막 확인: ${driftCheckedAt}` : undefined}
               >
-                Drift check failing
+                변경 사항 확인 실패
               </span>
             </motion.div>
           ) : scheduleAttention ? (
@@ -153,38 +153,38 @@ export function IntentLanding({
             >
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground">
                 {pendingUploadCount != null && pendingUploadCount > 1 && scheduleAttention === 'upload-pending'
-                  ? `${pendingUploadCount} uploads pending`
+                  ? `업로드 대기 중 (${pendingUploadCount}개)`
                   : scheduleAttention === 'capture-pending'
-                    ? 'Setup check in progress'
+                    ? '설정 확인 진행 중'
                   : pendingUploadCount != null && pendingUploadCount > 1 && scheduleAttention === 'sign-in-required'
-                    ? `Sign in required to upload ${pendingUploadCount} versions`
+                    ? `${pendingUploadCount}개 버전 업로드를 위해 로그인 필요`
                     : scheduleAttention === 'subscription-required'
                       ? managedBackupService
-                        ? 'Subscription required to upload'
+                        ? '업로드하려면 구독이 필요합니다'
                         : backupProviderKind === 'self-hosted'
-                          ? 'Upload restricted by your self-hosted backup service'
-                          : 'Upload restricted by your backup service'
+                          ? '자체 호스팅 백업 서비스에서 업로드가 제한됨'
+                          : '백업 서비스에서 업로드가 제한됨'
                     : scheduleAttention === 'setup-required'
                       ? managedBackupService
-                        ? 'Open Endstate Cloud and save your first Cloud version'
+                        ? 'Endstate Cloud를 열어 첫 클라우드 버전을 저장하세요'
                         : backupProviderKind === 'self-hosted'
-                          ? 'Your self-hosted backup service needs an initial saved version'
-                          : 'Your backup service needs an initial saved version'
+                          ? '자체 호스팅 백업 서비스에 초기 버전 저장이 필요합니다'
+                          : '백업 서비스에 초기 버전 저장이 필요합니다'
                     : scheduleAttention === 'upload-uncertain'
                       ? managedBackupService
-                        ? 'Endstate Cloud may have saved this version — automatic retry is paused to avoid duplicates; check it, or save a new version manually'
-                        : 'Your backup service may have saved this version — automatic retry is paused to avoid duplicates; check it, or save a new version manually'
+                        ? 'Endstate Cloud에 이미 저장되었을 수 있습니다 — 중복 방지를 위해 자동 재시도가 일시 중지되었습니다'
+                        : '백업 서비스에 이미 저장되었을 수 있습니다 — 중복 방지를 위해 자동 재시도가 일시 중지되었습니다'
                     : pendingUploadCount != null && pendingUploadCount > 1 && scheduleAttention === 'upload-failed'
-                      ? `${pendingUploadCount} uploads failed`
+                      ? `업로드 실패 (${pendingUploadCount}개)`
                       : pendingUploadCount != null && pendingUploadCount > 1 && scheduleAttention === 'offline'
-                        ? `Offline — ${pendingUploadCount} local versions saved; uploads will retry`
+                        ? `오프라인 — 로컬 버전 ${pendingUploadCount}개 저장됨 (온라인 시 재시도)`
                     : {
-                        'upload-pending': 'Upload pending',
-                        'capture-pending': 'Setup check in progress',
-                        'sign-in-required': 'Sign in required to upload',
-                        'upload-failed': 'Upload failed',
-                        offline: 'Offline — local version saved; Cloud upload will retry',
-                        'local-only': 'Saved locally only',
+                        'upload-pending': '업로드 대기 중',
+                        'capture-pending': '설정 확인 진행 중',
+                        'sign-in-required': '업로드를 위해 로그인 필요',
+                        'upload-failed': '업로드 실패',
+                        offline: '오프라인 — 로컬 버전 저장됨 (온라인 시 업로드 재시도)',
+                        'local-only': '로컬에만 저장됨',
                       }[scheduleAttention]}
               </span>
             </motion.div>
@@ -196,7 +196,7 @@ export function IntentLanding({
               transition={{ delay: 0.3, duration: 0.2 }}
             >
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-blue-500/15 text-blue-500">
-                Scan complete
+                스캔 완료
               </span>
             </motion.div>
           ) : null}
@@ -222,9 +222,9 @@ export function IntentLanding({
             <Download className={`h-10 w-10 ${disabled ? 'text-muted-foreground' : 'text-green-500'}`} />
           </div>
           <div className="space-y-2">
-            <h2 className="text-xl font-semibold">Set up this computer</h2>
+            <h2 className="text-xl font-semibold">이 컴퓨터 설정하기</h2>
             <p className="text-sm text-muted-foreground leading-relaxed max-w-[240px]">
-              On your new {computerNoun(hostOs)}: import the saved setup or choose an existing profile to install your apps
+              새 {computerNoun(hostOs)}에서 저장된 설정 파일을 가져오거나 기존 프로필을 선택해 앱을 설치합니다
             </p>
           </div>
           {setupHasSession && (
@@ -235,7 +235,7 @@ export function IntentLanding({
               transition={{ delay: 0.3, duration: 0.2 }}
             >
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-green-500/15 text-green-500">
-                Results ready
+                결과 준비됨
               </span>
             </motion.div>
           )}

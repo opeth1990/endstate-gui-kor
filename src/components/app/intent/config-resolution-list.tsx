@@ -54,7 +54,7 @@ export function ConfigResolutionList(
   const folded = resolutions.filter((r) => disposition(r) === 'folded');
 
   return (
-    <section className="space-y-2" aria-label="Settings compatibility">
+    <section className="space-y-2" aria-label="설정 호환성">
       {items.map((item) => {
         if (item.kind === 'individual') {
           const resolution = item.resolution;
@@ -100,7 +100,7 @@ export function ConfigResolutionList(
                         className="h-8"
                         aria-label={`Target for ${resolution.captureId}`}
                       >
-                        <SelectValue placeholder="Choose a target" />
+                        <SelectValue placeholder="대상 선택" />
                       </SelectTrigger>
                       <SelectContent>
                         {resolution.targetCandidates.map((candidate) => (
@@ -114,7 +114,7 @@ export function ConfigResolutionList(
                     </Select>
                   </div>
                 )}
-              <DetailsDisclosure title="Configuration details" className="mt-3">
+              <DetailsDisclosure title="구성 세부 정보" className="mt-3">
                 <ProvenanceList resolution={resolution} />
               </DetailsDisclosure>
             </article>
@@ -163,7 +163,7 @@ export function ConfigResolutionList(
                   </>
                 )}
                 <span>
-                  {`${memberCount} ${memberCount === 1 ? 'setting' : 'settings'}`}
+                  {`설정 ${memberCount}개`}
                 </span>
               </p>
               <div className="space-y-1">
@@ -234,7 +234,7 @@ function FoldedCompatibility(
   return (
     <div data-testid="config-resolution-folded">
       <p className="text-xs text-muted-foreground">{foldedLine(resolutions)}</p>
-      <DetailsDisclosure title="Configuration details" className="mt-2">
+      <DetailsDisclosure title="구성 세부 정보" className="mt-2">
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">{labels.join(' · ')}</p>
           {messageGroups.map((group) => (

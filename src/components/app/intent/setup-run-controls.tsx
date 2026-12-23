@@ -19,8 +19,8 @@ type VerifyItem = NonNullable<EndstateVerifyData['results']>[number];
 
 /** What the check found for an app that did not pass; the passed apps are one count. */
 function appVerdict(item: VerifyItem): string {
-  if (item.status === 'skipped') return `Not checked${item.message ? ` · ${item.message}` : item.reason ? ` · ${reasonText(item.reason)}` : ''}`;
-  return item.message || 'Check failed';
+  if (item.status === 'skipped') return `확인 안 됨${item.message ? ` · ${item.message}` : item.reason ? ` · ${reasonText(item.reason)}` : ''}`;
+  return item.message || '확인 실패';
 }
 
 export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earlierActions, settings, initialRollback, undoneAbove = false, leftover = 'unknown' }: {
@@ -80,22 +80,22 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earl
   const passedApps = items?.filter(item => item.type === 'app' && item.status === 'pass').length ?? 0;
   const incomplete = !summary || !items || summary.total !== items.length ||
     summary.total !== summary.pass + summary.fail + (summary.skipped ?? 0);
-  const verificationTitle = !verification ? 'Verification result unavailable'
-    : verification.error ? 'Verification unavailable'
-    : !verification.success || summary?.fail || failed?.length ? 'Verification found issues'
-    : incomplete || !summary.total ? 'Verification incomplete'
-    : summary.skipped ? `Verification complete, ${summary.skipped} not checked`
-    : 'Verification complete';
+  const verificationTitle = !verification ? '확인 결과를 가져올 수 없음'
+    : verification.error ? '확인 불가'
+    : !verification.success || summary?.fail || failed?.length ? '확인 중 문제 발견'
+    : incomplete || !summary.total ? '확인 미완료'
+    : summary.skipped ? `확인 완료 (${summary.skipped}개 미확인)`
+    : '확인 완료';
 
   const verify = () => oneRun(async () => {
     if (!onVerify || working) return;
-    setPending('Verifying setup…');
+    setPending('설치 상태 확인 중…');
     setError('');
     setChecked(null);
     try {
       setChecked(await onVerify());
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Verification result unavailable.');
+      setError(failure instanceof Error ? failure.message : '확인 결과를 가져올 수 없습니다.');
     } finally {
       setPending('');
     }
@@ -103,7 +103,7 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earl
 
   const undo = (dryRun: boolean) => oneRun(async () => {
     if (!onRollback || working || (!dryRun && !canConfirm)) return;
-    setPending(dryRun ? 'Checking undo…' : 'Undoing changes…');
+    setPending(dryRun ? '실행 취소 미리보기 확인 중…' : '변경 사항 되돌리는 중…');
     setError('');
     setRollback(null);
     setPreviewed(dryRun);
@@ -113,18 +113,18 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earl
       setRollback(result);
       if (undoCompleted(result)) onUndone?.();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Undo result unavailable.');
+      setError(failure instanceof Error ? failure.message : '실행 취소 결과를 가져올 수 없습니다.');
     } finally {
       setPending('');
     }
   });
 
   return (
-    <section aria-label="Run actions" className="mt-4 space-y-3">
+    <section aria-label="실행 작업" className="mt-4 space-y-3">
       <div className="flex flex-wrap gap-2">
-        {onVerify && !undone && <Button variant="secondary" disabled={working} onClick={() => void verify()}>Verify setup</Button>}
+        {onVerify && !undone && <Button variant="secondary" disabled={working} onClick={() => void verify()}>설치 확인</Button>}
         {onRollback && !canConfirm && (!finished || retryable) && (
-          <Button variant="secondary" disabled={working} title="Reverses the apps and portable preferences this setup changed. Restored configuration files stay with Undo settings. Files that Home Manager activated on Linux stay as they are." onClick={() => void undo(true)}>Preview undo</Button>
+          <Button variant="secondary" disabled={working} title="이 설정으로 변경된 앱과 이식 가능한 환경설정을 되돌립니다. 복원된 구성 파일은 '설정 되돌리기'로 별도 관리됩니다." onClick={() => void undo(true)}>실행 취소 미리보기</Button>
         )}
       </div>
       {pending && <p role="status" className="text-sm text-muted-foreground">{pending}</p>}
@@ -134,11 +134,11 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earl
           <p className="font-medium">
             {verificationTitle}
           </p>
-          {summary && <p>{summary.pass} of {summary.total} checks passed</p>}
+          {summary && <p>전체 {summary.total}개 중 {summary.pass}개 확인 통과</p>}
           {unsettled?.map(item => (
             <p key={JSON.stringify([item.type, item.id])}>{item.name || item.id || item.type} · {appVerdict(item)}</p>
           ))}
-          {passedApps > 0 && <p>{passedApps} {passedApps === 1 ? 'app' : 'apps'} passed</p>}
+          {passedApps > 0 && <p>앱 {passedApps}개 통과</p>}
           {checked.envelope?.error && <p>{checked.envelope.error.message}</p>}
           <SetupSettingResults actions={actions} items={verifiedSettings} />
         </div>
@@ -146,21 +146,21 @@ export function SetupRunControls({ onVerify, onRollback, onUndone, actions, earl
       {rollback && (
         <div className="space-y-2 rounded-md border p-3 text-xs">
           {!(undone && undoneAbove) && <p className="font-medium">
-            {canConfirm ? 'Undo preview' : previewed && rollback.envelope ? 'Undo preview unavailable' : data?.partial || data?.settings?.some(item => item.status === 'kept') ? 'Undo partially completed' : undone ? undoneVerdict(leftover) : rollback.envelope ? 'Undo failed' : 'Undo result unavailable'}
+            {canConfirm ? '실행 취소 미리보기' : previewed && rollback.envelope ? '실행 취소 미리보기 불가' : data?.partial || data?.settings?.some(item => item.status === 'kept') ? '일부만 실행 취소됨' : undone ? undoneVerdict(leftover) : rollback.envelope ? '실행 취소 실패' : '실행 취소 결과를 가져올 수 없음'}
           </p>}
           {rollback.envelope?.error && <p role="alert">{rollback.envelope.error.message}</p>}
           {data?.warning && <p>{data.warning}</p>}
           {undoWarnings?.map(warning => <p key={warning.code}>{warning.message}</p>)}
           {/* The engine's native generation names (a number, "previous", "empty") mean nothing to a person; the rows below name each removal. */}
-          {data?.toNative && !data.partial && <p>{data.dryRun ? 'Packages return to their state before this setup' : 'Packages returned to their state before this setup'}</p>}
-          {removedPackages.map(item => <p key={item.ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(item.ref, item.id)}</p>)}
-          {data?.removedRefs?.filter(ref => !namedRefs.has(ref)).map(ref => <p key={ref}>{data?.dryRun ? 'To remove' : 'Removed'} · {packageName(ref)}</p>)}
-          {data?.failedRefs?.map(ref => <p key={ref}>{data?.dryRun ? 'Cannot remove' : 'Failed to remove'} · {packageName(ref)}</p>)}
+          {data?.toNative && !data.partial && <p>{data.dryRun ? '패키지가 이 설정 이전 상태로 되돌아갑니다' : '패키지가 이 설정 이전 상태로 되돌아갔습니다'}</p>}
+          {removedPackages.map(item => <p key={item.ref}>{data?.dryRun ? '제거 예정' : '제거됨'} · {packageName(item.ref, item.id)}</p>)}
+          {data?.removedRefs?.filter(ref => !namedRefs.has(ref)).map(ref => <p key={ref}>{data?.dryRun ? '제거 예정' : '제거됨'} · {packageName(ref)}</p>)}
+          {data?.failedRefs?.map(ref => <p key={ref}>{data?.dryRun ? '제거 불가' : '제거 실패'} · {packageName(ref)}</p>)}
           <SetupSettingResults actions={actions} items={data?.settings} undo />
           {canConfirm && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="danger" disabled={working} onClick={() => void undo(false)}>Confirm undo</Button>
-              <Button variant="ghost" disabled={working} onClick={() => setRollback(null)}>Cancel</Button>
+              <Button variant="danger" disabled={working} onClick={() => void undo(false)}>실행 취소 확인</Button>
+              <Button variant="ghost" disabled={working} onClick={() => setRollback(null)}>취소</Button>
             </div>
           )}
         </div>

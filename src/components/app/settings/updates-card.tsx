@@ -13,27 +13,27 @@ export function UpdatesCard() {
   if (hostOs === 'linux') {
     return <Card>
       <CardHeader>
-        <CardTitle>Updates</CardTitle>
+        <CardTitle>업데이트</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="text-sm text-muted-foreground">Updates for Linux are not published yet.</p>
+        <p className="text-sm text-muted-foreground">Linux용 업데이트는 아직 제공되지 않습니다.</p>
       </CardContent>
     </Card>;
   }
   return <Card>
     <CardHeader>
-      <CardTitle>Updates</CardTitle>
+      <CardTitle>업데이트</CardTitle>
       <CardDescription>
-        Endstate checks for updates automatically on launch. You can also check manually.
+        Endstate는 실행 시 자동으로 업데이트를 확인합니다. 수동으로도 확인할 수 있습니다.
       </CardDescription>
     </CardHeader>
     <CardContent>
       <Button variant="secondary" onClick={() => { void runUpdateCheck({ manual: true }); }} disabled={!desktop}>
-        Check for updates
+        업데이트 확인
       </Button>
       {!desktop && (
         <p className="text-xs text-muted-foreground mt-2">
-          Updates are only available in the desktop app.
+          업데이트는 데스크톱 앱에서만 사용할 수 있습니다.
         </p>
       )}
     </CardContent>

@@ -36,7 +36,7 @@ async function loadProcess(): Promise<ProcessModule | null> {
 async function downloadAndInstall(update: Awaited<ReturnType<UpdaterModule['check']>>): Promise<void> {
   if (!update) return;
 
-  const progressId = toast.loading('Downloading update…', { duration: Infinity });
+  const progressId = toast.loading('업데이트 다운로드 중…', { duration: Infinity });
   let contentLength = 0;
   let downloaded = 0;
 
@@ -47,8 +47,8 @@ async function downloadAndInstall(update: Awaited<ReturnType<UpdaterModule['chec
           contentLength = event.data.contentLength ?? 0;
           toast.loading(
             contentLength > 0
-              ? `Downloading update (0 / ${formatBytes(contentLength)})…`
-              : 'Downloading update…',
+              ? `업데이트 다운로드 중 (0 / ${formatBytes(contentLength)})…`
+              : '업데이트 다운로드 중…',
             { id: progressId, duration: Infinity },
           );
           break;
@@ -56,13 +56,13 @@ async function downloadAndInstall(update: Awaited<ReturnType<UpdaterModule['chec
           downloaded += event.data.chunkLength;
           toast.loading(
             contentLength > 0
-              ? `Downloading update (${formatBytes(downloaded)} / ${formatBytes(contentLength)})…`
-              : `Downloading update (${formatBytes(downloaded)})…`,
+              ? `업데이트 다운로드 중 (${formatBytes(downloaded)} / ${formatBytes(contentLength)})…`
+              : `업데이트 다운로드 중 (${formatBytes(downloaded)})…`,
             { id: progressId, duration: Infinity },
           );
           break;
         case 'Finished':
-          toast.loading('Installing update…', { id: progressId, duration: Infinity });
+          toast.loading('업데이트 설치 중…', { id: progressId, duration: Infinity });
           break;
       }
     });
@@ -76,26 +76,26 @@ async function downloadAndInstall(update: Awaited<ReturnType<UpdaterModule['chec
   } catch (err) {
     toast.dismiss(progressId);
     const msg = err instanceof Error ? err.message : String(err);
-    toast.error('Update failed', { description: msg });
+    toast.error('업데이트 실패', { description: msg });
     console.error('[updater] install failed:', err);
   }
 }
 
 function promptForUpdate(update: NonNullable<Awaited<ReturnType<UpdaterModule['check']>>>): void {
-  const title = `Endstate ${update.version} is available`;
-  const description = update.body?.trim() || 'A new version is ready to install.';
+  const title = `Endstate ${update.version} 버전을 사용할 수 있습니다`;
+  const description = update.body?.trim() || '새 버전을 설치할 준비가 되었습니다.';
 
   toast(title, {
     description,
     duration: Infinity,
     action: {
-      label: 'Install and restart',
+      label: '설치 후 다시 시작',
       onClick: () => {
         void downloadAndInstall(update);
       },
     },
     cancel: {
-      label: 'Later',
+      label: '나중에',
       onClick: () => {
         // dismiss only — next launch will re-check
       },
@@ -117,18 +117,18 @@ export async function runUpdateCheck(options: UpdateCheckOptions = {}): Promise<
 
   if (!isTauriRuntime()) {
     if (manual) {
-      toast.info('Updates are only available in the desktop app');
+      toast.info('업데이트는 데스크톱 앱에서만 사용할 수 있습니다');
     }
     return;
   }
 
   const updater = await loadUpdater();
   if (!updater) {
-    if (manual) toast.error('Update check unavailable');
+    if (manual) toast.error('업데이트를 확인할 수 없습니다');
     return;
   }
 
-  const checkingId = manual ? toast.loading('Checking for updates…') : null;
+  const checkingId = manual ? toast.loading('업데이트 확인 중…') : null;
 
   try {
     const update = await updater.check();
@@ -137,13 +137,13 @@ export async function runUpdateCheck(options: UpdateCheckOptions = {}): Promise<
     if (update) {
       promptForUpdate(update);
     } else if (manual) {
-      toast.success('Endstate is up to date');
+      toast.success('최신 버전입니다');
     }
   } catch (err) {
     if (checkingId !== null) toast.dismiss(checkingId);
     const msg = err instanceof Error ? err.message : String(err);
     if (manual) {
-      toast.error('Update check failed', { description: msg });
+      toast.error('업데이트 확인 실패', { description: msg });
     } else {
       console.warn('[updater] silent check failed:', msg);
     }

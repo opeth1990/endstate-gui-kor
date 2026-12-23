@@ -3858,10 +3858,10 @@ function AppContent() {
             {/* Recent Runs */}
             <Card data-testid="recent-runs-card">
               <CardHeader>
-                <CardTitle>Recent Runs</CardTitle>
+                <CardTitle>최근 실행</CardTitle>
                 {savedRuns === 'unreadable' && (
                   <CardDescription data-testid="recent-runs-error" className="text-destructive">
-                    Saved runs can't be read. Check that the profiles folder is readable.
+                    저장된 실행 기록을 읽을 수 없습니다. 프로필 폴더의 읽기 권한을 확인하세요.
                   </CardDescription>
                 )}
                 {savedRuns !== 'unreadable' && recentRunsCount && (
@@ -3895,27 +3895,27 @@ function AppContent() {
                         <div className="px-3 pb-3 pt-1 border-t border-border bg-muted/30">
                           <div className="grid grid-cols-2 gap-2 text-sm">
                             <div>
-                              <span className="text-muted-foreground">Command: </span>
+                              <span className="text-muted-foreground">명령: </span>
                               <code className="text-xs bg-muted px-1 rounded">{run.command}</code>
                             </div>
                             <div>
-                              <span className="text-muted-foreground">Time: </span>
+                              <span className="text-muted-foreground">시간: </span>
                               <span>{new Date(run.timestamp).toLocaleString()}</span>
                             </div>
                             <div>
-                              <span className="text-muted-foreground">Status: </span>
+                              <span className="text-muted-foreground">상태: </span>
                               <span className={`font-medium ${
                                 run.status === 'success' ? 'text-success' : 
                                 run.status === 'partial' || run.status === 'unknown' ? 'text-warning' : 'text-destructive'
                               }`}>
-                                {run.status === 'success' ? 'Success' : 
-                                 run.status === 'partial' ? 'Partial' :
-                                 run.status === 'unknown' ? 'Unknown' : 'Failed'}
+                                {run.status === 'success' ? '성공' : 
+                                 run.status === 'partial' ? '일부 성공' :
+                                 run.status === 'unknown' ? '알 수 없음' : '실패'}
                               </span>
                             </div>
                             {run.mode === 'capture' && run.summary.captured !== undefined && (
                               <div>
-                                <span className="text-muted-foreground">Captured: </span>
+                                <span className="text-muted-foreground">캡처됨: </span>
                                 <span className="font-medium">{run.summary.captured}</span>
                               </div>
                             )}
@@ -3924,20 +3924,20 @@ function AppContent() {
                                 {run.summary.installed !== undefined && (
                                   <div>
                                     <span className="text-muted-foreground">
-                                      {run.mode === 'preview' ? 'To install: ' : 'Installed: '}
+                                      {run.mode === 'preview' ? '설치 예정: ' : '설치됨: '}
                                     </span>
                                     <span className="font-medium">{run.summary.installed}</span>
                                   </div>
                                 )}
                                 {run.summary.alreadyPresent !== undefined && (
                                   <div>
-                                    <span className="text-muted-foreground">Already present: </span>
+                                    <span className="text-muted-foreground">이미 설치됨: </span>
                                     <span className="font-medium">{run.summary.alreadyPresent}</span>
                                   </div>
                                 )}
                                 {run.summary.failed !== undefined && run.summary.failed > 0 && (
                                   <div>
-                                    <span className="text-muted-foreground">Failed: </span>
+                                    <span className="text-muted-foreground">실패: </span>
                                     <span className="font-medium text-destructive">{run.summary.failed}</span>
                                   </div>
                                 )}
@@ -3977,7 +3977,7 @@ function AppContent() {
                                       onClick={() => openLogViewer(run.artifactPaths!.logFile!, `${runKindLabel(run.mode)} Log`)}
                                     >
                                       <FileText className="h-3 w-3" />
-                                      View log
+                                      로그 보기
                                     </Button>
                                     {isTauriRuntime() && run.artifactPaths.bundleDir && (
                                       <Button
@@ -3993,13 +3993,13 @@ function AppContent() {
                                         }}
                                       >
                                         <FolderOpen className="h-3 w-3" />
-                                        Open folder
+                                        폴더 열기
                                       </Button>
                                     )}
                                     {!isTauriRuntime() && run.artifactPaths.bundleDir && (
                                       <CopyButton read={() => run.artifactPaths!.bundleDir!}>
                                         <Copy className="h-3 w-3" />
-                                        Copy path
+                                        경로 복사
                                       </CopyButton>
                                     )}
                                   </div>
@@ -4007,7 +4007,7 @@ function AppContent() {
                               </>
                             ) : (
                               <span className="text-xs text-muted-foreground italic">
-                                No logs captured for this run
+                                이 실행에 기록된 로그가 없습니다
                               </span>
                             )}
                           </div>
@@ -4016,7 +4016,7 @@ function AppContent() {
                             <div className="pt-2">
                               <CopyButton read={() => invoke<string>('read_text_file', { path: run.artifactPaths!.diagnosticsFile! })}>
                                 <FileText className="h-3 w-3" />
-                                Copy diagnostics
+                                진단 정보 복사
                               </CopyButton>
                             </div>
                           )}
@@ -4025,7 +4025,7 @@ function AppContent() {
                     ))}
                   </div>
                 ) : !recentRunsCount && savedRuns !== 'unreadable' ? (
-                  <p className="text-sm text-muted-foreground italic">No recent activity</p>
+                  <p className="text-sm text-muted-foreground italic">최근 활동 없음</p>
                 ) : null}
               </CardContent>
             </Card>
@@ -4033,7 +4033,7 @@ function AppContent() {
             {/* Web mode notice */}
             {!isTauriRuntime() && (
               <div className="text-xs text-muted-foreground text-center py-3 px-4 rounded-md border border-dashed border-border">
-                Run artifacts are only persisted in the desktop app
+                실행 기록은 데스크톱 앱에서만 저장됩니다
               </div>
             )}
           </div>
@@ -4044,8 +4044,8 @@ function AppContent() {
           <div className="space-y-6">
             {errorBanner}
             <PageHeader
-              title="Settings"
-              subtitle="Configure endstate engine and preferences"
+              title="설정"
+              subtitle="Endstate 엔진 및 환경설정 구성"
             />
             
             {/* Active run banner */}
@@ -4055,12 +4055,12 @@ function AppContent() {
                   <div className="flex items-center gap-3">
                     <Loader2 className="h-4 w-4 animate-spin text-primary" />
                     <div>
-                      <p className="text-sm font-medium">Run in progress</p>
+                      <p className="text-sm font-medium">작업 진행 중</p>
                       <p className="text-xs text-muted-foreground">
-                        {overviewRunningAction === 'capture' ? 'Capturing applications...' :
-                         overviewRunningAction === 'setup' ? 'Setting up applications...' :
-                         overviewRunningAction === 'check' ? 'Checking computer...' :
-                         'Running...'}
+                        {overviewRunningAction === 'capture' ? '앱 캡처 중...' :
+                         overviewRunningAction === 'setup' ? '앱 설정 중...' :
+                         overviewRunningAction === 'check' ? '컴퓨터 확인 중...' :
+                         '실행 중...'}
                       </p>
                     </div>
                   </div>
@@ -4069,7 +4069,7 @@ function AppContent() {
                     variant="secondary"
                     onClick={() => handleNavigate(overviewRunningAction === 'capture' ? 'save' : 'setup')}
                   >
-                    View details
+                    자세히 보기
                   </Button>
                 </CardContent>
               </Card>
@@ -4089,8 +4089,8 @@ function AppContent() {
                     }
                     <p className="text-sm font-medium">
                       {activeFlowPage === 'save'
-                        ? saveFlowCompleted ? 'Your backup is saved' : 'You have an unsaved capture'
-                        : 'You have setup results to review'}
+                        ? saveFlowCompleted ? '백업이 저장되었습니다' : '저장하지 않은 캡처가 있습니다'
+                        : '검토할 설정 결과가 있습니다'}
                     </p>
                   </div>
                   <Button
@@ -4098,7 +4098,7 @@ function AppContent() {
                     variant="secondary"
                     onClick={() => handleNavigate(activeFlowPage)}
                   >
-                    Resume
+                    계속하기
                   </Button>
                 </CardContent>
               </Card>
@@ -4106,9 +4106,9 @@ function AppContent() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Engine Configuration</CardTitle>
+                <CardTitle>엔진 설정</CardTitle>
                 <CardDescription className="flex items-center gap-2">
-                  Choose how to run the endstate engine
+                  Endstate 엔진 실행 방식을 선택합니다
                   <span className="text-xs font-mono text-muted-foreground/70">
                     Endstate v{__APP_VERSION__}
                     {state.capabilities?.cliVersion && ` · engine v${state.capabilities.cliVersion}`}
@@ -4123,13 +4123,13 @@ function AppContent() {
                   <div className="flex items-center space-x-2">
                     <RadioGroupItem value="bundled" id="engine-bundled" />
                     <label htmlFor="engine-bundled" className="text-sm cursor-pointer">
-                      Bundled (recommended)
+                      내장 엔진 (권장)
                     </label>
                   </div>
                   <div className="flex items-center space-x-2">
                     <RadioGroupItem value="path" id="engine-path" />
                     <label htmlFor="engine-path" className="text-sm cursor-pointer">
-                      System PATH (development)
+                      시스템 PATH (개발용)
                     </label>
                   </div>
                 </RadioGroup>
@@ -4137,10 +4137,10 @@ function AppContent() {
 
                 <div className="flex gap-2 pt-4">
                   <Button onClick={loadInitialData}>
-                    Reload Engine
+                    엔진 다시 불러오기
                   </Button>
                   <Button variant="ghost" onClick={resetSettings}>
-                    Reset to Defaults
+                    기본값으로 초기화
                   </Button>
                 </div>
               </CardContent>
@@ -4151,21 +4151,21 @@ function AppContent() {
             {/* Advanced Settings */}
             <Card>
               <CardHeader>
-                <CardTitle>Advanced</CardTitle>
-                <CardDescription>Developer and troubleshooting options</CardDescription>
+                <CardTitle>고급</CardTitle>
+                <CardDescription>개발자 및 문제 해결 옵션</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <label className="text-sm font-medium">Show details</label>
+                    <label className="text-sm font-medium">세부 정보 표시</label>
                     <p className="text-xs text-muted-foreground">
-                      Show IDs, paths, and diagnostic information
+                      ID, 경로 및 진단 정보를 표시합니다
                     </p>
                   </div>
                   <Switch
                     checked={settings.showDetails}
                     onCheckedChange={(checked) => updateSettings({ showDetails: checked })}
-                    aria-label="Show details"
+                    aria-label="세부 정보 표시"
                   />
                 </div>
                 
@@ -4227,9 +4227,9 @@ function AppContent() {
             {hostedBackupSupported && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Automatic backup</CardTitle>
+                  <CardTitle>자동 백업</CardTitle>
                   <CardDescription>
-                    Keep your saved setup backed up to your configured backup service automatically.
+                    저장된 설정을 구성된 백업 서비스에 자동으로 백업합니다.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -4248,9 +4248,9 @@ function AppContent() {
             {scheduleSupported && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Scheduled setup checks</CardTitle>
+                  <CardTitle>예약된 설정 확인</CardTitle>
                   <CardDescription>
-                    Check this computer against the setup you last saved, on a daily schedule.
+                    매일 마지막으로 저장된 설정과 현재 컴퓨터를 비교합니다.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -4308,10 +4308,10 @@ function AppContent() {
       case 'landing': return '';
       case 'save': return '';
       case 'setup': return '';
-      case 'report': return 'Reports';
-      case 'settings': return 'Settings';
-      case 'auth': return backupProviderKind === 'self-hosted' ? 'Self-hosted backup' : backupProviderKind === 'endstate-cloud' ? 'Endstate Cloud' : 'Backup service';
-      case 'backup': return backupProviderKind === 'self-hosted' ? 'Self-hosted backup' : backupProviderKind === 'endstate-cloud' ? 'Endstate Cloud' : 'Backup service';
+      case 'report': return '보고서';
+      case 'settings': return '설정';
+      case 'auth': return backupProviderKind === 'self-hosted' ? '자체 호스팅 백업' : backupProviderKind === 'endstate-cloud' ? 'Endstate Cloud' : '백업 서비스';
+      case 'backup': return backupProviderKind === 'self-hosted' ? '자체 호스팅 백업' : backupProviderKind === 'endstate-cloud' ? 'Endstate Cloud' : '백업 서비스';
       default: return '';
     }
   };
@@ -4373,9 +4373,9 @@ function AppContent() {
       <Dialog open={showFolderPathModal} onOpenChange={setShowFolderPathModal}>
         <DialogContent data-testid="folder-path-modal" role="dialog">
           <DialogHeader>
-            <DialogTitle>Profiles folder</DialogTitle>
+            <DialogTitle>프로필 폴더</DialogTitle>
             <DialogDescription>
-              Your profiles are stored in the following location:
+              프로필이 다음 위치에 저장되어 있습니다:
             </DialogDescription>
           </DialogHeader>
           <div className="py-4">
@@ -4393,8 +4393,8 @@ function AppContent() {
                 onClick={async () => {
                   await folderPathCopyFeedback.triggerAsync(
                     () => copyText(folderPathForModal),
-                    'Copied',
-                    'Copy failed'
+                    '복사됨',
+                    '복사 실패'
                   );
                 }}
                 aria-label="Copy path"
@@ -4406,7 +4406,7 @@ function AppContent() {
             </div>
           </div>
           <DialogFooter>
-            <Button onClick={() => setShowFolderPathModal(false)}>Close</Button>
+            <Button onClick={() => setShowFolderPathModal(false)}>닫기</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -4456,7 +4456,7 @@ function AppContent() {
                 transition={{ delay: 0.4, duration: 0.6 }}
                 className="text-center space-y-1"
               >
-                <p className="text-lg font-semibold text-success">Profile saved</p>
+                <p className="text-lg font-semibold text-success">프로필 저장됨</p>
                 <p className="text-sm text-muted-foreground">{savedProfileDisplayName}</p>
               </motion.div>
             </motion.div>
@@ -4464,22 +4464,22 @@ function AppContent() {
             // Normal input state
             <>
               <DialogHeader>
-                <DialogTitle>Save profile</DialogTitle>
+                <DialogTitle>프로필 저장</DialogTitle>
                 <DialogDescription>
-                  Give this profile a name (optional). Leave empty to use filename.
+                  프로필 이름을 입력하세요 (선택 사항). 비워 두면 파일 이름을 사용합니다.
                 </DialogDescription>
               </DialogHeader>
               <div className="py-4 space-y-3">
             {/* Capture summary */}
             {pendingCaptureDraft && settings.showDetails && (
               <div className="p-2 bg-muted/30 rounded text-xs">
-                <span className="font-mono">{pendingCaptureDraft.capturedAppsCount} apps captured</span>
+                <span className="font-mono">앱 {pendingCaptureDraft.capturedAppsCount}개 캡처됨</span>
               </div>
             )}
             <Input 
               value={profileNameModalValue}
               onChange={(e) => setProfileNameModalValue(e.target.value)}
-              placeholder="Profile name"
+              placeholder="프로필 이름"
               className="w-full"
               data-testid="profile-name-input"
               autoFocus
@@ -4492,10 +4492,10 @@ function AppContent() {
               </div>
               <DialogFooter className="gap-2 sm:gap-0">
                 <Button variant="secondary" onClick={handleCancelProfileName} data-testid="profile-name-cancel">
-                  Cancel
+                  취소
                 </Button>
                 <Button onClick={handleSaveProfileName} data-testid="profile-name-save" disabled={isSavingProfile}>
-                  {isSavingProfile ? 'Saving...' : 'Save profile'}
+                  {isSavingProfile ? '저장 중...' : '프로필 저장'}
                 </Button>
               </DialogFooter>
             </>
@@ -4507,18 +4507,18 @@ function AppContent() {
       <Dialog open={showDeleteProfileModal} onOpenChange={setShowDeleteProfileModal}>
         <DialogContent data-testid="delete-profile-modal" role="alertdialog">
           <DialogHeader>
-            <DialogTitle>Delete profile</DialogTitle>
+            <DialogTitle>프로필 삭제</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete <strong>{deleteProfileName}</strong>?
-              This action cannot be undone.
+              <strong>{deleteProfileName}</strong> 프로필을 삭제하시겠습니까?
+              이 작업은 되돌릴 수 없습니다.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="secondary" onClick={() => setShowDeleteProfileModal(false)}>
-              Cancel
+              취소
             </Button>
             <Button variant="danger" onClick={handleDeleteProfile}>
-              Delete
+              삭제
             </Button>
           </DialogFooter>
         </DialogContent>

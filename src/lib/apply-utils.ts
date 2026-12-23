@@ -50,54 +50,54 @@ export const UI_STATUS_MAP: Record<StatusKey, UiStatusConfig> = {
   // Nothing changed, so it is muted like a restore row's UP TO DATE: colour
   // marks a change or a problem (docs/ux-language.md, "Apply Phase").
   present: {
-    shortLabel: 'PRESENT',
-    longLabel: 'Already present',
+    shortLabel: '설치됨',
+    longLabel: '이미 설치됨',
     color: 'muted',
   },
   to_install: {
-    shortLabel: 'TO INSTALL',
-    longLabel: 'To install',
+    shortLabel: '설치 예정',
+    longLabel: '설치 예정',
     color: 'action',
   },
   detected: {
-    shortLabel: 'DETECTED',
-    longLabel: 'Detected',
+    shortLabel: '감지됨',
+    longLabel: '감지됨',
     color: 'detected',
   },
   installing: {
-    shortLabel: 'INSTALLING',
-    longLabel: 'Installing…',
+    shortLabel: '설치 중',
+    longLabel: '설치 중…',
     color: 'info',
   },
   installed: {
-    shortLabel: 'INSTALLED',
-    longLabel: 'Installed',
+    shortLabel: '설치 완료',
+    longLabel: '설치 완료',
     color: 'success',
   },
   skipped: {
-    shortLabel: 'SKIPPED',
-    longLabel: 'Skipped',
+    shortLabel: '건너뜀',
+    longLabel: '건너뜀',
     color: 'warn',
   },
   failed: {
-    shortLabel: 'FAILED',
-    longLabel: 'Failed',
+    shortLabel: '실패',
+    longLabel: '실패',
     color: 'error',
   },
   cancelled: {
-    shortLabel: 'CANCELLED',
-    longLabel: 'Cancelled',
+    shortLabel: '취소됨',
+    longLabel: '취소됨',
     color: 'warn',
   },
   manual: {
-    shortLabel: 'MANUAL',
-    longLabel: 'Manual installation required',
+    shortLabel: '수동 설치',
+    longLabel: '수동 설치 필요',
     color: 'warn',
     needsAction: true,
   },
   unknown: {
-    shortLabel: 'UNKNOWN',
-    longLabel: 'Outcome unknown',
+    shortLabel: '알 수 없음',
+    longLabel: '결과 알 수 없음',
     color: 'warn',
   },
 } as const;
@@ -131,43 +131,43 @@ export interface PhaseAwareStatusConfig {
  */
 export const PHASE_STATUS_MAP: Record<UiPhase, Partial<Record<StatusKey, PhaseAwareStatusConfig>>> = {
   capture: {
-    detected: { shortLabel: 'DETECTED', longLabel: 'Detected', color: 'detected' },
-    present: { shortLabel: 'DETECTED', longLabel: 'Detected', color: 'detected' },
-    installed: { shortLabel: 'DETECTED', longLabel: 'Detected', color: 'detected' },
-    to_install: { shortLabel: 'NOT FOUND', longLabel: 'Not found', color: 'muted' },
-    skipped: { shortLabel: 'EXCLUDED', longLabel: 'Excluded', color: 'muted' },
-    failed: { shortLabel: 'ERROR', longLabel: 'Detection failed', color: 'error' },
-    installing: { shortLabel: 'SCANNING', longLabel: 'Scanning…', color: 'info' },
-    cancelled: { shortLabel: 'CANCELLED', longLabel: 'Cancelled', color: 'warn' },
+    detected: { shortLabel: '감지됨', longLabel: '감지됨', color: 'detected' },
+    present: { shortLabel: '감지됨', longLabel: '감지됨', color: 'detected' },
+    installed: { shortLabel: '감지됨', longLabel: '감지됨', color: 'detected' },
+    to_install: { shortLabel: '없음', longLabel: '찾을 수 없음', color: 'muted' },
+    skipped: { shortLabel: '제외됨', longLabel: '제외됨', color: 'muted' },
+    failed: { shortLabel: '오류', longLabel: '감지 실패', color: 'error' },
+    installing: { shortLabel: '스캔 중', longLabel: '스캔 중…', color: 'info' },
+    cancelled: { shortLabel: '취소됨', longLabel: '취소됨', color: 'warn' },
   },
   preview: {
-    present: { shortLabel: 'PRESENT', longLabel: 'Already present', color: 'muted' },
-    to_install: { shortLabel: 'TO INSTALL', longLabel: 'To install', color: 'action' },
-    installing: { shortLabel: 'EVALUATING', longLabel: 'Evaluating…', color: 'info' },
-    installed: { shortLabel: 'TO INSTALL', longLabel: 'To install', color: 'action' },
-    skipped: { shortLabel: 'SKIPPED', longLabel: 'Skipped', color: 'muted' },
-    failed: { shortLabel: 'FAILED', longLabel: 'Failed', color: 'error' },
-    cancelled: { shortLabel: 'CANCELLED', longLabel: 'Cancelled', color: 'warn' },
-    manual: { shortLabel: 'MANUAL', longLabel: 'Manual installation required', color: 'warn', needsAction: true },
+    present: { shortLabel: '설치됨', longLabel: '이미 설치됨', color: 'muted' },
+    to_install: { shortLabel: '설치 예정', longLabel: '설치 예정', color: 'action' },
+    installing: { shortLabel: '확인 중', longLabel: '확인 중…', color: 'info' },
+    installed: { shortLabel: '설치 예정', longLabel: '설치 예정', color: 'action' },
+    skipped: { shortLabel: '건너뜀', longLabel: '건너뜀', color: 'muted' },
+    failed: { shortLabel: '실패', longLabel: '실패', color: 'error' },
+    cancelled: { shortLabel: '취소됨', longLabel: '취소됨', color: 'warn' },
+    manual: { shortLabel: '수동 설치', longLabel: '수동 설치 필요', color: 'warn', needsAction: true },
   },
   apply: {
-    present: { shortLabel: 'PRESENT', longLabel: 'Already present', color: 'muted' },
-    to_install: { shortLabel: 'TO INSTALL', longLabel: 'To install', color: 'action' },
-    installing: { shortLabel: 'INSTALLING', longLabel: 'Installing…', color: 'info' },
-    installed: { shortLabel: 'INSTALLED', longLabel: 'Installed', color: 'success' },
-    skipped: { shortLabel: 'SKIPPED', longLabel: 'Skipped', color: 'warn' },
-    failed: { shortLabel: 'FAILED', longLabel: 'Failed', color: 'error' },
-    cancelled: { shortLabel: 'CANCELLED', longLabel: 'Cancelled', color: 'warn' },
-    manual: { shortLabel: 'MANUAL', longLabel: 'Manual installation required', color: 'warn', needsAction: true },
+    present: { shortLabel: '설치됨', longLabel: '이미 설치됨', color: 'muted' },
+    to_install: { shortLabel: '설치 예정', longLabel: '설치 예정', color: 'action' },
+    installing: { shortLabel: '설치 중', longLabel: '설치 중…', color: 'info' },
+    installed: { shortLabel: '설치 완료', longLabel: '설치 완료', color: 'success' },
+    skipped: { shortLabel: '건너뜀', longLabel: '건너뜀', color: 'warn' },
+    failed: { shortLabel: '실패', longLabel: '실패', color: 'error' },
+    cancelled: { shortLabel: '취소됨', longLabel: '취소됨', color: 'warn' },
+    manual: { shortLabel: '수동 설치', longLabel: '수동 설치 필요', color: 'warn', needsAction: true },
   },
   verify: {
-    present: { shortLabel: 'CONFIRMED', longLabel: 'Confirmed', color: 'success' },
-    installed: { shortLabel: 'INSTALLED', longLabel: 'Installed', color: 'success' },
-    to_install: { shortLabel: 'MISSING', longLabel: 'Missing', color: 'warn' },
-    installing: { shortLabel: 'CHECKING', longLabel: 'Checking…', color: 'info' },
-    skipped: { shortLabel: 'SKIPPED', longLabel: 'Skipped', color: 'warn' },
-    failed: { shortLabel: 'FAILED', longLabel: 'Failed', color: 'error' },
-    cancelled: { shortLabel: 'CANCELLED', longLabel: 'Cancelled', color: 'warn' },
+    present: { shortLabel: '확인됨', longLabel: '확인됨', color: 'success' },
+    installed: { shortLabel: '설치 완료', longLabel: '설치 완료', color: 'success' },
+    to_install: { shortLabel: '누락', longLabel: '누락됨', color: 'warn' },
+    installing: { shortLabel: '확인 중', longLabel: '확인 중…', color: 'info' },
+    skipped: { shortLabel: '건너뜀', longLabel: '건너뜀', color: 'warn' },
+    failed: { shortLabel: '실패', longLabel: '실패', color: 'error' },
+    cancelled: { shortLabel: '취소됨', longLabel: '취소됨', color: 'warn' },
   },
 } as const;
 
@@ -244,15 +244,15 @@ export function getPhaseAwareStatusForEvent(args: PhaseAwareStatusArgs): PhaseAw
   if (phase === 'capture') {
     // skipped + sensitive_excluded -> PROTECTED (warn)
     if (statusKey === 'skipped' && (reasonLower === 'sensitive' || reasonLower === 'sensitive_excluded')) {
-      return { shortLabel: 'PROTECTED', longLabel: 'Protected', color: 'warn' };
+      return { shortLabel: '보호됨', longLabel: '보호됨', color: 'warn' };
     }
     // skipped + filtered/filtered_runtime/filtered_store -> EXCLUDED (muted)
     if (statusKey === 'skipped' && (reasonLower === 'filtered' || reasonLower === 'filtered_runtime' || reasonLower === 'filtered_store')) {
-      return { shortLabel: 'EXCLUDED', longLabel: 'Excluded', color: 'muted' };
+      return { shortLabel: '제외됨', longLabel: '제외됨', color: 'muted' };
     }
     // present + detected -> DETECTED (detected color)
     if (statusKey === 'present' && reasonLower === 'detected') {
-      return { shortLabel: 'DETECTED', longLabel: 'Detected', color: 'detected' };
+      return { shortLabel: '감지됨', longLabel: '감지됨', color: 'detected' };
     }
     // Default capture phase handling
     if (PHASE_STATUS_MAP.capture[statusKey]) {
@@ -268,7 +268,7 @@ export function getPhaseAwareStatusForEvent(args: PhaseAwareStatusArgs): PhaseAw
     }
     // skipped + user_denied -> CANCELLED (warn) - user cancelled, not a failure
     if (statusKey === 'skipped' && reasonLower === 'user_denied') {
-      return { shortLabel: 'CANCELLED', longLabel: 'User cancelled', color: 'warn' };
+      return { shortLabel: '취소됨', longLabel: '사용자 취소', color: 'warn' };
     }
     // skipped + manual_required -> MANUAL (warn) - requires manual installation
     if (statusKey === 'skipped' && reasonLower === 'manual_required') {
@@ -288,11 +288,11 @@ export function getPhaseAwareStatusForEvent(args: PhaseAwareStatusArgs): PhaseAw
   if (phase === 'verify') {
     // skipped + already_installed -> CONFIRMED (success)
     if (statusKey === 'skipped' && (reasonLower === 'already_installed' || reasonLower === 'already_present')) {
-      return { shortLabel: 'CONFIRMED', longLabel: 'Confirmed', color: 'success' };
+      return { shortLabel: '확인됨', longLabel: '확인됨', color: 'success' };
     }
     // failed + missing -> MISSING (warn) - not a real failure, just needs installation
     if (statusKey === 'failed' && reasonLower === 'missing') {
-      return { shortLabel: 'MISSING', longLabel: 'Missing', color: 'warn' };
+      return { shortLabel: '누락', longLabel: '누락됨', color: 'warn' };
     }
     // Default verify phase handling
     if (PHASE_STATUS_MAP.verify[statusKey]) {

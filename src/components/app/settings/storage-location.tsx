@@ -49,7 +49,7 @@ export function StorageLocation({ destination, onChange }: {
     invoke<SyncProviderDiscovery[]>('discover_sync_folders').then(results => {
       if (!cancelled) setProviders(results);
     }).catch(() => {
-      if (!cancelled) setProviders(unsupportedSyncFolders().map(p => ({ ...p, status: 'error', message: 'Discovery failed. Choose a custom folder or try again after reopening Settings.' })));
+      if (!cancelled) setProviders(unsupportedSyncFolders().map(p => ({ ...p, status: 'error', message: '폴더 탐색에 실패했습니다. 사용자 지정 폴더를 선택하거나 설정을 다시 연 뒤 시도하세요.' })));
     });
     return () => { cancelled = true; };
   }, []);
@@ -64,11 +64,11 @@ export function StorageLocation({ destination, onChange }: {
   const syncedDefault = providers.find(p => p.provider === 'onedrive')?.locations.some(l => isWithinWindowsPath(defaultPath, l.path));
   return <Card>
     <CardHeader>
-      <CardTitle>Storage location</CardTitle>
-      <CardDescription>Choose where Endstate reads and saves your setups.</CardDescription>
+      <CardTitle>저장 위치</CardTitle>
+      <CardDescription>Endstate가 설정 파일을 읽고 저장할 위치를 선택합니다.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      <RadioGroup aria-label="Storage location" value={selected}
+      <RadioGroup aria-label="저장 위치" value={selected}
         onKeyDown={() => { selectedByKey.current = true; }}
         onPointerDown={() => { selectedByKey.current = false; }}
         onValueChange={value => {
@@ -81,12 +81,12 @@ export function StorageLocation({ destination, onChange }: {
       }}>
         <div className="flex items-start gap-2">
           <RadioGroupItem id="storage-default" value="default" />
-          <label htmlFor="storage-default" className="text-sm">{isUnixHost(hostOs) ? 'Default folder' : 'Documents (default)'}
-            {syncedDefault && <span className="block text-xs text-muted-foreground">Synced with OneDrive</span>}
+          <label htmlFor="storage-default" className="text-sm">{isUnixHost(hostOs) ? '기본 폴더' : '문서 (기본값)'}
+            {syncedDefault && <span className="block text-xs text-muted-foreground">OneDrive와 동기화됨</span>}
             <span className="block text-xs text-muted-foreground break-all">{defaultPath}</span>
           </label>
         </div>
-        {providers.length === 0 && <p className="text-sm text-muted-foreground">Looking for sync folders...</p>}
+        {providers.length === 0 && <p className="text-sm text-muted-foreground">동기화 폴더 검색 중...</p>}
         {discoveryUnsupported && <p className="text-xs text-muted-foreground">{providers[0].message}</p>}
         {!discoveryUnsupported && providers.map(provider => <div key={provider.provider} className="space-y-2">
           {provider.locations.map(location => <div key={location.id} className="flex items-start gap-2">
@@ -96,17 +96,17 @@ export function StorageLocation({ destination, onChange }: {
             </label>
           </div>)}
           {(provider.status !== 'detected') && <p className="text-xs text-muted-foreground">
-            {PROVIDER_NAMES[provider.provider]}: {provider.message || 'Not detected. Install and set up the sync app, or choose its folder manually.'}
+            {PROVIDER_NAMES[provider.provider]}: {provider.message || '감지되지 않았습니다. 동기화 앱을 설치·설정하거나 폴더를 직접 선택하세요.'}
           </p>}
         </div>)}
         <div className="flex items-center gap-2">
           <RadioGroupItem id="storage-custom" value="custom" />
-          <label htmlFor="storage-custom" className="text-sm">Custom folder</label>
+          <label htmlFor="storage-custom" className="text-sm">사용자 지정 폴더</label>
         </div>
       </RadioGroup>
       <div className="flex gap-2">
-        <Input ref={folderInput} aria-label="Custom storage folder" value={draft}
-          placeholder="Enter a folder path"
+        <Input ref={folderInput} aria-label="사용자 지정 저장 폴더" value={draft}
+          placeholder="폴더 경로 입력"
           onChange={e => { setError(''); setDraft(e.target.value); }}
           onBlur={commitDraft}
           onKeyDown={e => { if (e.key === 'Enter') commitDraft(); }} />
@@ -124,10 +124,10 @@ export function StorageLocation({ destination, onChange }: {
             setDraft(destination?.path || '');
             setError(String(e));
           }
-        }}>Browse</Button>
+        }}>찾아보기</Button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <p className="text-xs text-muted-foreground">Files in this location sync as-is and aren&apos;t encrypted by Endstate.</p>
+      <p className="text-xs text-muted-foreground">이 위치의 파일은 원본 그대로 동기화되며 Endstate에서 암호화하지 않습니다.</p>
     </CardContent>
   </Card>;
 }

@@ -51,7 +51,7 @@ export function CommandPalette({
   const commands: Command[] = [
     {
       id: 'nav-home',
-      label: 'Go to Home',
+      label: '홈으로 이동',
       icon: Home,
       action: () => {
         onNavigate('landing');
@@ -61,7 +61,7 @@ export function CommandPalette({
     },
     {
       id: 'nav-report',
-      label: 'Go to Reports',
+      label: '보고서로 이동',
       icon: FileText,
       action: () => {
         onNavigate('report');
@@ -71,7 +71,7 @@ export function CommandPalette({
     },
     {
       id: 'nav-settings',
-      label: 'Go to Settings',
+      label: '설정으로 이동',
       icon: Settings,
       action: () => {
         onNavigate('settings');
@@ -86,7 +86,7 @@ export function CommandPalette({
     // entries rather than below Settings.
     commands.splice(1, 0, {
       id: 'nav-backup',
-      label: 'Go to Backup',
+      label: '백업으로 이동',
       icon: HardDrive,
       action: () => {
         onNavigate('backup');
@@ -99,7 +99,7 @@ export function CommandPalette({
   if (onOpenLogsFolder) {
     commands.push({
       id: 'open-logs',
-      label: 'Open Logs Folder',
+      label: '로그 폴더 열기',
       icon: FolderOpen,
       action: () => {
         onOpenLogsFolder();
@@ -112,7 +112,7 @@ export function CommandPalette({
   if (onOpenOutputFolder) {
     commands.push({
       id: 'open-output',
-      label: 'Open Output Folder',
+      label: '출력 폴더 열기',
       icon: FolderOpen,
       action: () => {
         onOpenOutputFolder();
@@ -178,9 +178,9 @@ export function CommandPalette({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl p-0 gap-0">
         <DialogHeader className="px-4 pt-4 pb-0">
-          <DialogTitle className="sr-only">Command Palette</DialogTitle>
+          <DialogTitle className="sr-only">명령 팔레트</DialogTitle>
           <Input
-            placeholder="Type a command or search..."
+            placeholder="명령어 입력 또는 검색..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="border-0 focus-visible:ring-0 text-base h-12"
@@ -191,7 +191,7 @@ export function CommandPalette({
         <div className="max-h-[400px] overflow-y-auto p-2">
           {filteredCommands.length === 0 ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
-              No commands found
+              검색된 명령어가 없습니다
             </div>
           ) : (
             <div className="space-y-1">
@@ -212,8 +212,8 @@ export function CommandPalette({
                   >
                     <Icon className="h-4 w-4" />
                     <span className="flex-1 text-left">{cmd.label}</span>
-                    <span className="text-xs text-muted-foreground capitalize">
-                      {cmd.category}
+                    <span className="text-xs text-muted-foreground">
+                      {cmd.category === 'navigate' ? '이동' : '동작'}
                     </span>
                   </button>
                 );

@@ -1,0 +1,87 @@
+name: Build Korean Installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read ENGINE_VERSION
+        id: read_engine_ver
+        shell: bash
+        run: |
+          VERSION=$(tr -d '[:space:]' < ENGINE_VERSION)
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Engine version: ${VERSION}"
+
+      - name: Download pinned engine binary
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.read_engine_ver.outputs.version }}"
+          gh release download "v${VERSION}" \
+            --repo substrate-systems/endstate \
+            --pattern "endstate.exe" \
+            --pattern "endstate.exe.sha256"
+
+      - name: Verify engine checksum
+        shell: pwsh
+        run: |
+          $expectedLine = (Get-Content endstate.exe.sha256 -Raw).Trim()
+          $expectedHash = ($expectedLine -split '\s+')[0].ToUpper()
+          $actualHash = (Get-FileHash endstate.exe -Algorithm SHA256).Hash.ToUpper()
+          if ($expectedHash -ne $actualHash) {
+            throw "Checksum mismatch: expected $expectedHash, got $actualHash"
+          }
+
+      - name: Place engine binary at sidecar location
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries src-tauri/target/release
+          cp endstate.exe src-tauri/binaries/endstate-x86_64-pc-windows-msvc.exe
+          cp endstate.exe src-tauri/target/release/endstate.exe
+
+      - name: Checkout engine module catalog
+        uses: actions/checkout@v4
+        with:
+          repository: substrate-systems/endstate
+          ref: v${{ steps.read_engine_ver.outputs.version }}
+          path: endstate
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Stage engine resources
+        run: npm run engine:stage
+
+      - name: Build Windows NSIS installer (unsigned, personal use)
+        shell: pwsh
+        run: |
+          $cfg = '{"bundle":{"createUpdaterArtifacts":false,"targets":["nsis"]},"plugins":{"updater":{"active":false}}}'
+          npx tauri build --config $cfg
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Endstate-Korean-Windows-Installer
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

@@ -6,46 +6,45 @@ import { packageRowIdentity } from '@/lib/source-inventory';
 
 /** The reasons whose sentence names what the row is: an app, or a source package left to the person. */
 const kindReasons = (noun: 'app' | 'package') => new Map(Object.entries({
-  excluded_by_profile: `You chose to skip this ${noun}.`,
-  unsupported_on_linux: `This ${noun} is unavailable on Linux.`,
-  unsupported_on_windows: `This ${noun} is unavailable on Windows.`,
-  unsupported_on_darwin: `This ${noun} is unavailable on macOS.`,
+  excluded_by_profile: noun === 'app' ? '이 앱을 건너뛰도록 선택했습니다.' : '이 패키지를 건너뛰도록 선택했습니다.',
+  unsupported_on_linux: noun === 'app' ? '이 앱은 Linux에서 지원되지 않습니다.' : '이 패키지는 Linux에서 지원되지 않습니다.',
+  unsupported_on_windows: noun === 'app' ? '이 앱은 Windows에서 지원되지 않습니다.' : '이 패키지는 Windows에서 지원되지 않습니다.',
+  unsupported_on_darwin: noun === 'app' ? '이 앱은 macOS에서 지원되지 않습니다.' : '이 패키지는 macOS에서 지원되지 않습니다.',
 }));
 
 const reasons = new Map([...kindReasons('app'), ...Object.entries({
-  host_provided: 'Already installed on this computer.',
-  native_unknown: 'The package manager could not check this package.',
-  native_missing: 'No matching package in the configured repositories.',
-  native_metadata_missing: 'No package is listed for this system.',
-  native_ambiguous: 'Several packages match this app.',
-  native_approval_unavailable: 'This system does not support a separate package approval.',
-  native_preview_required: 'Preview this package with the endstate native command.',
-  choose_playback_device: 'Choose a playback device on this computer.',
-  playback_unavailable: 'The selected playback device is unavailable on this computer.',
-  playback_discovery_failed: 'Endstate could not check the playback devices.',
-  choose_in_system_settings: 'Choose this app in Windows Settings under Default apps.',
-  handler_overridden: 'The desktop uses a different default. Check its default apps.',
-  handler_unavailable: 'This app has no matching desktop entry here.',
-  conflicting_handlers: 'Two apps request the same default. Choose one app.',
-  setting_write_failed: 'Endstate could not apply or verify this setting.',
-  setting_owner_unavailable: 'This setting needs a matching installation of the original app.',
-  invalid_setting: 'This value is outside the supported range.',
-  setting_unreadable: 'Endstate could not read this setting.',
-  // Engine reason on an install row whose package is not on this computer yet.
-  missing: 'Not installed on this computer yet.',
-  no_package_identity: 'The profile has no package ID for this app.',
-  conflicting_install_claim: 'The catalogue lists conflicting packages.',
-  ambiguous_install: 'The catalogue lists several possible installers.',
-  consent_required: 'This match needs your approval.',
-  unfree_consent_required: 'This package needs approval for non-free software.',
-  alternative_not_available: 'The saved alternative is unavailable.',
-  duplicate_package: 'Another app in this setup uses the same package.',
-  restore_disabled: 'Settings restoration is off.',
-  setting_unavailable: 'This setting is unavailable here.',
-  package_unavailable: 'The app is unavailable.',
-  setting_conflict: 'The setting changed after setup.',
-  config_drift: 'The setting differs from the setup.',
-  restore_not_enabled: 'Settings restoration was off.',
+  host_provided: '이 컴퓨터에 이미 설치되어 있습니다.',
+  native_unknown: '패키지 관리자에서 이 패키지를 확인할 수 없습니다.',
+  native_missing: '구성된 저장소에 일치하는 패키지가 없습니다.',
+  native_metadata_missing: '이 시스템에 대한 패키지 정보가 없습니다.',
+  native_ambiguous: '이 앱과 일치하는 패키지가 여러 개 있습니다.',
+  native_approval_unavailable: '이 시스템에서는 별도 패키지 승인을 지원하지 않습니다.',
+  native_preview_required: 'endstate native 명령으로 이 패키지를 미리 확인하세요.',
+  choose_playback_device: '이 컴퓨터의 재생 장치를 선택하세요.',
+  playback_unavailable: '선택한 재생 장치를 이 컴퓨터에서 사용할 수 없습니다.',
+  playback_discovery_failed: '재생 장치를 확인할 수 없습니다.',
+  choose_in_system_settings: 'Windows 설정의 기본 앱에서 이 앱을 선택하세요.',
+  handler_overridden: '데스크톱에 다른 기본 앱이 설정되어 있습니다.',
+  handler_unavailable: '일치하는 데스크톱 항목이 없습니다.',
+  conflicting_handlers: '두 앱이 동일한 기본 앱을 요청합니다. 하나를 선택하세요.',
+  setting_write_failed: '이 설정을 적용하거나 확인할 수 없습니다.',
+  setting_owner_unavailable: '이 설정은 원본 앱의 일치하는 설치가 필요합니다.',
+  invalid_setting: '지원 범위를 벗어난 값입니다.',
+  setting_unreadable: '이 설정을 읽을 수 없습니다.',
+  missing: '이 컴퓨터에 아직 설치되지 않았습니다.',
+  no_package_identity: '프로필에 이 앱의 패키지 ID가 없습니다.',
+  conflicting_install_claim: '카탈로그에 충돌하는 패키지가 있습니다.',
+  ambiguous_install: '카탈로그에 여러 설치 프로그램 후보가 있습니다.',
+  consent_required: '이 매칭은 승인이 필요합니다.',
+  unfree_consent_required: '이 패키지는 비자유 소프트웨어 승인이 필요합니다.',
+  alternative_not_available: '저장된 대안 패키지를 사용할 수 없습니다.',
+  duplicate_package: '이 설정의 다른 앱이 동일한 패키지를 사용합니다.',
+  restore_disabled: '설정 복원이 꺼져 있습니다.',
+  setting_unavailable: '여기서는 이 설정을 사용할 수 없습니다.',
+  package_unavailable: '이 앱을 사용할 수 없습니다.',
+  setting_conflict: '설정 이후 값이 변경되었습니다.',
+  config_drift: '설정이 저장된 상태와 다릅니다.',
+  restore_not_enabled: '설정 복원이 꺼져 있었습니다.',
 })]);
 
 export function reasonText(reason: string | undefined) {
@@ -85,8 +84,8 @@ export function DestinationSetupDetails({
     return native ? [[native.ref, native.package] as const] : [];
   }));
   return (
-    <section aria-label="Destination matches" className="mt-4 space-y-3">
-      <p className="text-sm font-medium">Destination matches</p>
+    <section aria-label="대상 PC 매칭" className="mt-4 space-y-3">
+      <p className="text-sm font-medium">대상 PC 매칭</p>
       <div className="max-h-72 space-y-2 overflow-y-auto">
       {mapped.map(action => {
         const mapping = action.mapping!;
@@ -113,9 +112,9 @@ export function DestinationSetupDetails({
               {identity && <span className="font-normal text-muted-foreground"> · {identity.manager}</span>}
             </p>
             <p className="break-words text-muted-foreground">
-              {reason ?? (mapping.class === 'exact' ? 'Exact match' : mapping.class === 'lossy' ? 'Approved match with differences' : 'Mapping status unknown')}
+              {reason ?? (mapping.class === 'exact' ? '정확히 일치' : mapping.class === 'lossy' ? '차이점이 허용된 매칭' : '매칭 상태 알 수 없음')}
             </p>
-            {!native && action.ref && <p className="break-words text-muted-foreground">Matched package · {action.ref}</p>}
+            {!native && action.ref && <p className="break-words text-muted-foreground">매칭된 패키지 · {action.ref}</p>}
             {mapping.note && <p className="mt-1 break-words text-muted-foreground">{mapping.note}</p>}
             {native && (
               <details className="mt-2 break-words">
@@ -152,16 +151,16 @@ export function DestinationSetupDetails({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="default">Use default match</SelectItem>
-                  <SelectItem value="skip">Skip this {noun}</SelectItem>
-                  {allowLossy && <SelectItem value="allow-lossy">Allow this match with differences</SelectItem>}
+                  <SelectItem value="default">기본 매칭 사용</SelectItem>
+                  <SelectItem value="skip">{noun === 'app' ? '이 앱 건너뛰기' : '이 패키지 건너뛰기'}</SelectItem>
+                  {allowLossy && <SelectItem value="allow-lossy">차이점이 있어도 이 매칭 허용</SelectItem>}
                   {suggestions.map(option => (
                     <SelectItem key={option.id} value={`alternative:${option.id}`}>
                       {option.note ? `${option.name} · ${option.note}` : option.name}
                     </SelectItem>
                   ))}
                   {choice && 'alternative' in choice && !suggestions.some(option => option.id === choice.alternative) && (
-                    <SelectItem value={`alternative:${choice.alternative}`} disabled>Saved alternative unavailable</SelectItem>
+                    <SelectItem value={`alternative:${choice.alternative}`} disabled>저장된 대안을 사용할 수 없음</SelectItem>
                   )}
                 </SelectContent>
               </Select>
@@ -191,17 +190,17 @@ export function DestinationSetupDetails({
 }
 
 const settingStatuses = new Map(Object.entries({
-  planned: 'To restore',
-  present: 'Already matches',
-  drift: 'Different on this device',
-  applied: 'Restored',
-  reverted: 'Undone',
-  kept: 'Kept',
-  skipped: 'Skipped',
-  failed: 'Failed',
-  pass: 'Verified',
-  skip: 'Skipped',
-  fail: 'Failed',
+  planned: '복원 예정',
+  present: '이미 일치',
+  drift: '이 기기와 다름',
+  applied: '복원됨',
+  reverted: '실행 취소됨',
+  kept: '유지됨',
+  skipped: '건너뜀',
+  failed: '실패',
+  pass: '확인됨',
+  skip: '건너뜀',
+  fail: '실패',
 }));
 
 function PlaybackDeviceChoice({ sourceId, appName, devices, choices, onChange }: {
@@ -256,14 +255,14 @@ export function SetupSettingResults({ items, actions, undo = false, choices, onC
 }) {
   if (!items?.length) return null;
   return (
-    <section aria-label="Settings outcomes" className="mt-4">
-      <p className="mb-1 text-sm font-medium">Settings</p>
+    <section aria-label="설정 결과" className="mt-4">
+      <p className="mb-1 text-sm font-medium">설정</p>
       <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
         {items.map((item, index) => (
           <li key={JSON.stringify([item.appId, item.moduleId, item.id, index])} className="break-words rounded-md border px-2 py-1.5">
             <span className="font-medium">{[settingAppName(item, actions), item.id].filter(Boolean).join(' · ')}</span>
             <span className="text-muted-foreground">
-              {' · '}{undo && item.status === 'planned' ? 'To undo' : settingStatuses.get(item.status) ?? 'Unknown'}
+              {' · '}{undo && item.status === 'planned' ? '되돌릴 예정' : settingStatuses.get(item.status) ?? '알 수 없음'}
               {item.reason ? ` · ${reasonText(item.reason)}` : ''}
             </span>
             {choices && onChange && item.sourceId && item.playbackDevices?.length ? (

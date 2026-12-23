@@ -3,13 +3,13 @@ import { Loader2 } from 'lucide-react';
 import type { CaptureStage } from '@/lib/streaming-events';
 
 const STAGE_COPY: Record<CaptureStage, string> = {
-  inventory: 'Checking installed apps…',
-  settings: 'Collecting settings…',
-  packaging: 'Packaging your setup…',
+  inventory: '설치된 앱 확인 중…',
+  settings: '설정 수집 중…',
+  packaging: '설정 파일 패키징 중…',
 };
 
 const SLOW_CAPTURE_REASSURANCE =
-  'Still working — your package manager can take 20 seconds or more on systems with many apps.';
+  '계속 진행 중입니다 — 앱이 많은 시스템에서는 패키지 관리자 조회에 20초 이상 걸릴 수 있습니다.';
 
 export interface CaptureProgressProps {
   stage: CaptureStage | null;
@@ -25,13 +25,13 @@ export function CaptureProgress({ stage }: CaptureProgressProps) {
     return () => globalThis.clearInterval(interval);
   }, []);
 
-  const stageCopy = stage ? STAGE_COPY[stage] : 'Starting capture…';
+  const stageCopy = stage ? STAGE_COPY[stage] : '캡처 시작 중…';
 
   return (
     <div className="flex items-start gap-3">
       <div
         role="progressbar"
-        aria-label="Capture in progress"
+        aria-label="캡처 진행 중"
         aria-valuetext={stageCopy}
         className="mt-0.5"
       >
@@ -41,7 +41,7 @@ export function CaptureProgress({ stage }: CaptureProgressProps) {
         <p className="text-sm font-medium" aria-live="polite">
           {stageCopy}
         </p>
-        <p className="text-xs text-muted-foreground mt-0.5">Elapsed {elapsedSeconds}s</p>
+        <p className="text-xs text-muted-foreground mt-0.5">경과 시간: {elapsedSeconds}초</p>
         {elapsedSeconds >= 8 && (
           <p className="text-xs text-muted-foreground mt-2">{SLOW_CAPTURE_REASSURANCE}</p>
         )}

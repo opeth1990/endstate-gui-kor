@@ -18,7 +18,7 @@ export function LogViewerModal({
   open,
   onOpenChange,
   logContent,
-  title = 'Log Viewer',
+  title = '로그 뷰어',
   isLoading = false,
   error = null,
 }: LogViewerModalProps) {
@@ -67,12 +67,12 @@ export function LogViewerModal({
               {copied ? (
                 <>
                   <Check className="h-4 w-4" />
-                  Copied
+                  복사됨
                 </>
               ) : (
                 <>
                   <Copy className="h-4 w-4" />
-                  Copy
+                  복사
                 </>
               )}
             </Button>
@@ -82,7 +82,7 @@ export function LogViewerModal({
         <div className="flex-shrink-0 relative">
           <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search logs..."
+            placeholder="로그 검색..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-8 h-9"
@@ -103,7 +103,7 @@ export function LogViewerModal({
         <div className="flex-1 min-h-0 overflow-auto">
           {isLoading ? (
             <div className="flex items-center justify-center h-32 text-muted-foreground">
-              Loading log content...
+              로그 불러오는 중...
             </div>
           ) : error ? (
             <div className="flex items-center justify-center h-32 text-destructive">
@@ -115,7 +115,7 @@ export function LogViewerModal({
               data-testid="log-viewer-content"
             >
               {filteredLogs || (
-                <span className="text-muted-foreground italic">No log content</span>
+                <span className="text-muted-foreground italic">로그 내용 없음</span>
               )}
             </pre>
           )}

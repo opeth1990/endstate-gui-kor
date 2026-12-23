@@ -59,12 +59,12 @@ export function AppShell({
   const showSidebar = sidebarVisible && !isIntentPage;
 
   const navItems = [
-    { id: 'landing' as const, label: 'Home', icon: Home },
+    { id: 'landing' as const, label: '홈', icon: Home },
     ...(showBackupNav
-      ? [{ id: 'backup' as const, label: 'Backup', icon: HardDrive }]
+      ? [{ id: 'backup' as const, label: '백업', icon: HardDrive }]
       : []),
-    { id: 'report' as const, label: 'Reports', icon: FileText },
-    { id: 'settings' as const, label: 'Settings', icon: Settings },
+    { id: 'report' as const, label: '보고서', icon: FileText },
+    { id: 'settings' as const, label: '설정', icon: Settings },
   ];
 
   return (
@@ -151,10 +151,10 @@ export function AppShell({
                   size="sm"
                   onClick={onBack}
                   className="gap-2"
-                  title="Back to Overview"
+                  title="개요로 돌아가기"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span className="text-sm">Back</span>
+                  <span className="text-sm">뒤로</span>
                 </Button>
               )}
               {/* Sidebar toggle - only show for non-intent pages */}
@@ -164,7 +164,7 @@ export function AppShell({
                   size="sm"
                   onClick={onToggleSidebar}
                   className="gap-2"
-                  title="Show navigation"
+                  title="탐색 메뉴 표시"
                 >
                   <PanelLeftOpen className="h-4 w-4" />
                 </Button>
@@ -175,7 +175,7 @@ export function AppShell({
                   size="sm"
                   onClick={onToggleSidebar}
                   className="gap-2"
-                  title="Hide navigation"
+                  title="탐색 메뉴 숨기기"
                 >
                   <PanelLeftClose className="h-4 w-4" />
                 </Button>
@@ -199,7 +199,7 @@ export function AppShell({
                   size="sm"
                   onClick={() => onNavigate('settings')}
                   className="gap-2"
-                  title="Settings"
+                  title="설정"
                 >
                   <Settings className="h-4 w-4" />
                 </Button>
@@ -210,7 +210,7 @@ export function AppShell({
                 size="sm"
                 onClick={onOpenCommandPalette}
                 className="gap-2"
-                title="Command palette (Ctrl+K)"
+                title="명령 팔레트 (Ctrl+K)"
               >
                 <Command className="h-4 w-4" />
                 {showSidebar && (

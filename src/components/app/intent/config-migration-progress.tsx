@@ -26,7 +26,7 @@ export function ConfigMigrationProgress(
   ];
 
   return (
-    <section aria-label="Settings progress">
+    <section aria-label="설정 진행 상황">
       {/* Always mounted, even empty, so the first row that needs the person is
           announced: a live region must exist before its content changes. */}
       <ul className="space-y-2" aria-live="polite">

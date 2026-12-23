@@ -20,7 +20,7 @@ import {
 const ACCEPTED_INPUT = PROFILE_EXTENSIONS.join(',');
 // Built from the same lists as the refusal message, so the two always agree.
 const [PREFERRED_BUNDLE, ...OTHER_BUNDLES] = BUNDLE_EXTENSIONS;
-const ACCEPTED_HINT = `Accepts ${PREFERRED_BUNDLE} bundles (${extensionListPhrase(OTHER_BUNDLES)} also works) or ${extensionListPhrase(MANIFEST_EXTENSIONS)} manifest files`;
+const ACCEPTED_HINT = `${PREFERRED_BUNDLE} 번들 파일(${extensionListPhrase(OTHER_BUNDLES)}도 지원) 또는 ${extensionListPhrase(MANIFEST_EXTENSIONS)} 매니페스트 파일을 지원합니다`;
 
 interface DropZoneProps {
   onFileDrop: (files: File[]) => void;
@@ -49,7 +49,7 @@ export function NativeProfileDropFeedback({ visible }: NativeProfileDropFeedback
       data-testid="native-profile-drop-feedback"
     >
       <Upload className="h-4 w-4" aria-hidden="true" />
-      Drop to import
+      놓아서 가져오기
     </motion.div>
   );
 }
@@ -161,7 +161,7 @@ export function DropZone({
       }`}
       data-testid="drop-zone"
       role="region"
-      aria-label="Drop zone for profile import"
+      aria-label="프로필 가져오기 드롭 영역"
     >
       <div className={`p-3 rounded-xl transition-colors ${
         isDragOver ? 'bg-green-500/20' : 'bg-muted'
@@ -175,7 +175,7 @@ export function DropZone({
         <p className={`text-sm font-medium ${
           isDragOver ? 'text-green-500' : 'text-foreground'
         }`}>
-          {isDragOver ? 'Drop to import' : 'Click to browse or drop a file'}
+          {isDragOver ? '놓아서 가져오기' : '클릭하여 찾아보거나 파일을 끌어다 놓으세요'}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
           {ACCEPTED_HINT}

@@ -26,9 +26,9 @@ export function ConfigModuleSelector({
   selectedModules,
   onSelectionChange,
   disabled = false,
-  title = 'Settings to restore:',
+  title = '복원할 설정:',
   description,
-  entryNoun = { singular: 'file', plural: 'files' },
+  entryNoun = { singular: '개 파일', plural: '개 파일' },
   testId = 'config-module-selector',
 }: ConfigModuleSelectorProps) {
   const titleId = useId();
@@ -80,7 +80,7 @@ export function ConfigModuleSelector({
           id={toggleId}
           aria-labelledby={`${toggleId} ${titleId}`}
         >
-          {allSelected ? 'Deselect all' : 'Select all'}
+          {allSelected ? '모두 해제' : '모두 선택'}
         </Button>
       </div>
 

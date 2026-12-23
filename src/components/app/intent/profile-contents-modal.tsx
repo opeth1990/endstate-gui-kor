@@ -101,12 +101,12 @@ function rowMatches(query: string, values: string[]): boolean {
 function settingsAssociationCopy(
   row: ProfileInspectionSettingsApp,
 ): string | null {
-  if (row.associationStatus === "not_in_profile") return "App not included";
+  if (row.associationStatus === "not_in_profile") return "앱 미포함";
   if (
     row.associationStatus === "ambiguous" ||
     row.associationStatus === "unresolved"
   ) {
-    return "Association could not be identified.";
+    return "연결된 앱을 식별할 수 없습니다.";
   }
   return null;
 }
@@ -210,15 +210,15 @@ export function ProfileContentsModal({
     .map((kind) => ({ kind, rows: settingsRowsByKind[kind] }))
     .filter((group) => group.rows.length > 0);
   const tabs: Array<{ tab: ProfileContentsTab; label: string; searchLabel: string }> = [
-    { tab: "apps", label: `Apps (${appCount})`, searchLabel: "Search apps" },
-    { tab: "settings", label: `App settings (${settingsCount})`, searchLabel: "Search app settings" },
+    { tab: "apps", label: `앱 (${appCount})`, searchLabel: "앱 검색" },
+    { tab: "settings", label: `앱 설정 (${settingsCount})`, searchLabel: "앱 설정 검색" },
     ...(packageRows.length > 0
-      ? [{ tab: "packages" as const, label: `Packages (${packageRows.length})`, searchLabel: "Search packages" }]
+      ? [{ tab: "packages" as const, label: `패키지 (${packageRows.length})`, searchLabel: "패키지 검색" }]
       : []),
     ...nonAppGroups.map(({ kind, rows }) => ({
       tab: kind,
       label: `${SETTINGS_GROUP_COPY[kind].heading} (${rows.length})`,
-      searchLabel: `Search ${SETTINGS_GROUP_COPY[kind].plural}`,
+      searchLabel: `${SETTINGS_GROUP_COPY[kind].heading} 검색`,
     })),
   ];
   const filteredApps =
@@ -256,18 +256,18 @@ export function ProfileContentsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col gap-4">
         <DialogHeader className="flex-shrink-0 pr-8">
-          <DialogTitle>What&apos;s inside</DialogTitle>
+          <DialogTitle>포함된 내용</DialogTitle>
           <DialogDescription>
-            {profileDisplayName || loadedContents?.profile.name || "This profile"}
+            {profileDisplayName || loadedContents?.profile.name || "이 프로필"}
             {loadedContents?.profile.capturedAt
-              ? ` · captured ${formatCaptured(loadedContents.profile.capturedAt)}`
+              ? ` · 캡처일 ${formatCaptured(loadedContents.profile.capturedAt)}`
               : ""}
           </DialogDescription>
         </DialogHeader>
 
         {!loading && !loadedError && !loadedContents && !profileInspectionSupported && (
           <p className="text-sm text-muted-foreground">
-            Update Endstate to inspect app settings accurately.
+            앱 설정을 정확히 확인하려면 Endstate를 업데이트하세요.
           </p>
         )}
 
@@ -277,7 +277,7 @@ export function ProfileContentsModal({
             role="status"
           >
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Reading this profile…
+            프로필 읽는 중…
           </p>
         )}
 
@@ -287,7 +287,7 @@ export function ProfileContentsModal({
             role="alert"
           >
             <p className="text-sm text-foreground">
-              This profile could not be read.
+              이 프로필을 읽을 수 없습니다.
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{loadedError}</p>
           </div>
@@ -297,18 +297,13 @@ export function ProfileContentsModal({
           <div className="flex flex-1 min-h-0 flex-col gap-4 overflow-hidden">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">
-                {pluralize(appCount, "app", "apps")}
+                앱 {appCount}개
               </Badge>
               <Badge variant="secondary">
-                {pluralize(settingsCount, "app setting", "app settings")}
+                앱 설정 {settingsCount}개
               </Badge>
               <Badge variant="secondary">
-                Settings for{" "}
-                {pluralize(
-                  loadedContents.summary.verifiedSettingsAppCount,
-                  "app",
-                  "apps",
-                )}
+                앱 {loadedContents.summary.verifiedSettingsAppCount}개 설정 확인됨
               </Badge>
               {packageCountPhrases(packageCounts).map((phrase) => (
                 <Badge key={phrase} variant="secondary">
@@ -331,7 +326,7 @@ export function ProfileContentsModal({
               )}
               {!loadedContents.profile.capturedAt && (
                 <span className="text-xs text-muted-foreground">
-                  No capture date recorded
+                  기록된 캡처 날짜 없음
                 </span>
               )}
             </div>
@@ -350,24 +345,24 @@ export function ProfileContentsModal({
 
             {appCount === 0 && settingsCount > 0 && (
               <p className="text-sm text-muted-foreground">
-                This profile carries app settings but includes no apps.
+                이 프로필에는 앱 설정만 있고 앱 목록은 없습니다.
               </p>
             )}
             {appCount > 0 && settingsCount === 0 && (
               <p className="text-sm text-muted-foreground">
-                This profile includes apps but no app settings.
+                이 프로필에는 앱 목록만 있고 앱 설정은 없습니다.
               </p>
             )}
             {appCount === 0 && settingsCount === 0 && packageRows.length === 0 && (
               <p className="text-sm text-muted-foreground">
-                This profile has no apps or app settings.
+                이 프로필에 앱이나 앱 설정이 없습니다.
               </p>
             )}
 
             <div
               className="flex flex-shrink-0 gap-1 border-b"
               role="tablist"
-              aria-label="Profile contents"
+              aria-label="프로필 내용"
             >
               {tabs.map(({ tab, label }) => (
                 <Button
@@ -432,7 +427,7 @@ export function ProfileContentsModal({
                         </span>
                         {app.hasSettings && (
                           <span className="flex-shrink-0 text-xs text-muted-foreground">
-                            Settings included
+                            설정 포함됨
                           </span>
                         )}
                       </li>
@@ -535,7 +530,7 @@ export function ProfileContentsModal({
                 );
               })}
 
-              <DetailsDisclosure title="Configuration details" className="border-t pt-3">
+              <DetailsDisclosure title="구성 세부 정보" className="border-t pt-3">
                 <dl className="space-y-2 text-xs text-muted-foreground">
                 <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-2">
                   <dt>Manifest version</dt>
@@ -604,7 +599,7 @@ export function ProfileContentsModal({
         )}
 
         <DialogFooter className="flex-shrink-0 pt-2">
-          <Button onClick={() => onOpenChange(false)}>Close</Button>
+          <Button onClick={() => onOpenChange(false)}>닫기</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

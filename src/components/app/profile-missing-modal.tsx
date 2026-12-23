@@ -54,8 +54,8 @@ export function ProfileMissingModal({
   onRestoreFromCloud,
   onContinueWithoutProfile,
 }: ProfileMissingModalProps) {
-  const headline = `"${previousName}" couldn't be found`;
-  const body = 'The Capture profile you had selected isn\'t in this folder anymore — it may have been moved or removed, or the profiles folder changed. Pick what should happen next:';
+  const headline = `"${previousName}" 프로필을 찾을 수 없습니다`;
+  const body = '이전에 선택했던 캡처 프로필이 이 폴더에 없습니다. 이동·삭제되었거나 프로필 폴더가 변경되었을 수 있습니다. 다음 작업을 선택하세요:';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -81,7 +81,7 @@ export function ProfileMissingModal({
               className="justify-start"
             >
               <Cloud className="h-4 w-4" />
-              Restore "{previousName}" from your cloud backup
+              클라우드 백업에서 "{previousName}" 복원
             </Button>
           )}
           {firstAvailableLabel && (
@@ -95,7 +95,7 @@ export function ProfileMissingModal({
               data-testid="profile-missing-switch"
               className="justify-start"
             >
-              Switch to "{firstAvailableLabel}"
+              "{firstAvailableLabel}"(으)로 전환
             </Button>
           )}
           <Button
@@ -108,7 +108,7 @@ export function ProfileMissingModal({
             data-testid="profile-missing-continue-without"
             className="justify-start text-muted-foreground"
           >
-            Continue without a profile
+            프로필 없이 계속하기
           </Button>
         </div>
 

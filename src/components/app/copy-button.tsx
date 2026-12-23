@@ -19,7 +19,7 @@ export function CopyButton({ read, children }: CopyButtonProps) {
       variant="ghost"
       size="sm"
       className="h-7 text-xs gap-1 relative"
-      onClick={() => feedback.triggerAsync(async () => copyText(await read()), 'Copied', 'Copy failed')}
+      onClick={() => feedback.triggerAsync(async () => copyText(await read()), '복사됨', '복사 실패')}
     >
       {children}
       <InlineFeedbackPopover feedback={feedback.feedback} />
