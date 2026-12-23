@@ -76,8 +76,8 @@ jobs:
       - name: Build Windows NSIS installer (unsigned, personal use)
         shell: pwsh
         run: |
-          $cfg = '{"bundle":{"createUpdaterArtifacts":false,"targets":["nsis"]},"plugins":{"updater":{"active":false}}}'
-          npx tauri build --config $cfg
+          '{"bundle":{"createUpdaterArtifacts":false,"targets":["nsis"]},"plugins":{"updater":{"active":false}}}' | Set-Content -Path tauri.ko.conf.json -Encoding utf8
+          npx tauri build --config tauri.ko.conf.json
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
