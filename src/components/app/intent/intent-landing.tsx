@@ -12,7 +12,6 @@ import { motion } from 'framer-motion';
 import markUrl from '../../../../assets/brand/mark-sidebar.svg?url';
 import { HardDrive, Download } from 'lucide-react';
 import { prefersReducedMotion, DURATIONS, EASING } from '@/lib/motion';
-import { pluralize } from '@/lib/pluralize';
 import { computerNoun, useHostOs } from '@/lib/host-os';
 
 interface IntentLandingProps {
